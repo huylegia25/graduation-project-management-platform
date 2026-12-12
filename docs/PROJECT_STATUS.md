@@ -1,0 +1,85 @@
+# Project Status
+
+Last updated: 2026-12-13 (Milestone 0, branch `feat/milestone-0-health-check`)
+
+## Milestone 0
+
+### Verified (actually executed)
+
+- Local: API lint, unit tests (27), e2e tests (5), and build pass; web lint and build pass.
+- Local: `GET /`, `GET /api/v1/health`, and `GET /api/v1/health/db` return 200; `SELECT 1` succeeds against
+  Supabase Development over TLS with full certificate and hostname verification (Supabase Root 2021 CA).
+- Local: a wrong CA and a hostname mismatch are rejected; `sslmode=disable` in `DATABASE_URL` is ignored.
+- Local: `/health/db` returns 503 (`disabled`, `unavailable`, `not_configured`) for production gate, TLS
+  failure, unreachable DB, and invalid `DATABASE_SSL_CA`; bodies and logs contained no password, host, or
+  project reference. `/health` stays 200.
+- Local: no credentials found in any commit or in the working tree; real `.env` files are ignored and untracked.
+- Local: CORS allows `http://localhost:5173`, sends no CORS headers to an unapproved origin, and the origin
+  parser rejects credentials, paths, query strings, fragments, wildcards, and malformed values (unit tests).
+- Local: the status page was checked in a browser for loading, success, and API-unreachable states.
+
+### Preview deployment (verified via GitHub)
+
+- Branch pushed; Draft PR #1 opened. Verified code commit: `fb39cbd`.
+- Both Vercel deployments for the PR report success (web project and API project `-zpq3`).
+- Web Preview alias: `https://graduation-project-management-platform-git-f703b4-hcmute-itk-22.vercel.app`
+- API Preview alias: `https://graduation-project-management-platform-git-fe0734-hcmute-itk-22.vercel.app`
+- Agent-side limitation: unauthenticated requests to both Preview URLs return HTTP 302 (Vercel Deployment
+  Protection), so the agent could not run hosted tests; the owner verified manually (below).
+
+### Hosted Preview verification (performed manually by the project owner, not by the agent)
+
+Final hosted verification, tested against the deployments for commit `fb39cbd` (both Vercel Previews confirmed by
+the owner; later commits are docs only). Earlier rounds covered `1816dfb`:
+
+- API Preview `GET /` returned "Hello World!" (earlier round); `GET /api/v1/health` and `GET /api/v1/health/db`
+  returned 200 `ok` (Preview connects to Supabase Development with verified TLS).
+- Both health endpoints returned `Cache-Control: no-store`, `Age: 0`, `X-Vercel-Cache: MISS`.
+- Web Preview status page: Frontend "Running", API "Reachable", Database "Connected", using the API Preview URL
+  (not Production). Tested with browser cache disabled.
+- CORS: `https://example.com` got no `Access-Control-Allow-Origin`; the exact web Preview origin got a matching
+  `Access-Control-Allow-Origin`. Both responses had `Vary: Origin` and `Cache-Control: no-store`. No wildcard.
+- The owner manually checked the API Production environment variables: `DATABASE_URL` is set for Preview and
+  Development only, not Production. (Not inspected by the agent.)
+- API Vercel Authentication was temporarily disabled for the test and restored to Standard Protection.
+
+### Known Preview limitation (Vercel Deployment Protection)
+
+- An initial cross-origin HTTP 401 was caused by Vercel Deployment Protection (Vercel SSO nonce cookie). The
+  integration passed after the owner temporarily disabled Authentication on the API Preview project; it has since
+  been restored to Standard Protection.
+- Cross-origin browser calls between the two protected Previews may fail again. Not bypassed, and neither CORS
+  nor application code was changed (see OQ-005).
+- The agent could not run automated hosted tests (HTTP 302 on unauthenticated requests).
+
+### Observations
+
+- Health endpoints send `Cache-Control: no-store` (200 and 503) via `NoStoreInterceptor` (OQ-006 resolved).
+  Agent-performed local checks: API lint, unit, e2e, and build all exit 0. Owner confirmed the header on the
+  hosted Preview for `fb39cbd`.
+
+### Pending
+
+- Merge into `main` requires explicit owner approval. After merge: Production smoke test (frontend loads, API
+  `/` and `/api/v1/health` return 200, `/api/v1/health/db` returns 503 `disabled`, CORS for the Production
+  frontend origin only).
+- OQ-005 (Preview Deployment Protection vs. cross-origin calls) remains open.
+
+### Assumptions / not verified
+
+- Vercel environment variables were configured by the owner and have not been inspected by the agent.
+- Production has no database yet; `/health/db` is disabled there by design.
+
+## Baseline URLs (owner-reported)
+
+- Frontend Production: https://graduation-project-management-platf-rose.vercel.app
+- API Production: https://graduation-project-management-platf-six.vercel.app
+
+## Database and migrations
+
+- Supabase Development project: `graduation-platform-dev` (connectivity verified with `SELECT 1` only).
+- No Prisma schema, migrations, or seed data exist. None were run.
+
+## Blockers and open items
+
+See [OPEN_QUESTIONS.md](./OPEN_QUESTIONS.md).
