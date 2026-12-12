@@ -3,10 +3,8 @@ import {
   Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import {
-  DatabaseNotConfiguredError,
-  DatabaseService,
-} from '../database/database.service.js';
+import { DatabaseConfigurationError } from '../database/database-ssl.js';
+import { DatabaseService } from '../database/database.service.js';
 
 export interface ApiHealth {
   status: 'ok';
@@ -46,7 +44,7 @@ export class HealthService {
       await this.database.ping();
       return { status: 'ok' };
     } catch (error) {
-      if (error instanceof DatabaseNotConfiguredError) {
+      if (error instanceof DatabaseConfigurationError) {
         throw this.unavailable('not_configured');
       }
       // Only the error code is logged; messages may contain connection details.

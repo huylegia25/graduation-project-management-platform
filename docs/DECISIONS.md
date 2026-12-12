@@ -8,7 +8,8 @@
 
 ## D-002: Milestone 0 database connectivity check
 
-- Minimal `pg` pool (`max: 1`, lazily created, 5 s connect/query/statement timeouts) running `SELECT 1`.
+- Minimal `pg` pool (`max: 1`, lazily created, 3 s connect and 3 s query/statement timeouts, so a
+  check takes at most about 6 s) running `SELECT 1`.
   Prisma and the formal schema are deferred to Milestone 1.
 - Uses `DATABASE_URL` only (Supabase transaction pooler). `DIRECT_URL` is not used at runtime.
 - `GET /api/v1/health/db` returns only a status; failures return 503 with
@@ -16,19 +17,34 @@
 - The check is disabled when `VERCEL_ENV=production` until a Production database and an
   access policy are approved.
 
-## D-003: Database TLS
+## D-003: Database TLS (supersedes the earlier `rejectUnauthorized: false` workaround)
 
-- Verified locally that the Supabase pooler accepts a non-TLS connection, so TLS is enforced in code
-  for every non-localhost host.
-- The pooler certificate chain is not publicly trusted (`SELF_SIGNED_CERT_IN_CHAIN`), so the code uses
-  `rejectUnauthorized: false` for now. This encrypts traffic but does not authenticate the server.
-  Certificate pinning/verification is tracked in OPEN_QUESTIONS.md.
+- The Supabase pooler presents `leaf -> Supabase Intermediate 2021 CA -> Supabase Root 2021 CA`.
+  The root is a private Supabase CA that Node does not trust by default, which caused
+  `SELF_SIGNED_CERT_IN_CHAIN`. Supabase documents `verify-full` with the CA downloaded from
+  Dashboard > Database Settings > SSL Configuration; node-postgres takes it through `ssl.ca`.
+- The Supabase Root 2021 CA (public, not a secret; SHA-256 `80:70:25:AD:…:E6:CA:FA`, valid until
+  2031-04-26) is embedded in `src/database/supabase-ca.ts`. Its fingerprint was matched against both
+  the official Supabase download and the root presented by the pooler. Embedding avoids depending on
+  file tracing in the Vercel serverless bundle.
+- `src/database/database-ssl.ts`: every non-loopback host uses TLS with `rejectUnauthorized: true`,
+  CA verification, and Node's default hostname verification. There is no fallback to unverified or
+  unencrypted connections. Only loopback hosts (local PostgreSQL) skip TLS.
+- `DATABASE_SSL_CA` (optional PEM; `\n` escapes allowed) overrides the embedded CA, for example after a
+  CA rotation. An invalid value fails closed (`not_configured`), never falling back.
+- `sslmode`, `sslrootcert`, `sslcert`, `sslkey`, `sslnegotiation`, and `uselibpqcompat` query
+  parameters are stripped from `DATABASE_URL`, because pg-connection-string would otherwise replace
+  the explicit `ssl` option. A `sslmode=disable` in the URL therefore cannot weaken TLS.
+- `NODE_TLS_REJECT_UNAUTHORIZED` is not used.
+- Verified against Supabase Development: verified TLS succeeds; a wrong CA is rejected
+  (`SELF_SIGNED_CERT_IN_CHAIN`); connecting by IP is rejected (`ERR_TLS_CERT_ALTNAME_INVALID`).
 
 ## D-004: API prefix and CORS
 
 - Global prefix `api/v1`; `GET /` is excluded and remains available at the root.
-- `FRONTEND_URL` is a comma-separated allow-list. Entries are trimmed, normalized to origins, and
-  invalid, wildcard, or non-http(s) entries are ignored (count logged, values never logged).
+- `FRONTEND_URL` is a comma-separated allow-list of bare origins. Entries are trimmed; an optional
+  trailing `/` is accepted. Entries with credentials, a path, a query string, a fragment, wildcards,
+  non-http(s) schemes, or a malformed value are ignored (count logged, values never logged).
 - Credentialed CORS is not enabled. No `*.vercel.app` wildcard trust.
 - HTTP setup is shared by `main.ts` and e2e tests through `configureApp()` in `src/app.setup.ts`;
   the entry point keeps `void bootstrap()`.

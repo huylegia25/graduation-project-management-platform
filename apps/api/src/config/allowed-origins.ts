@@ -1,11 +1,28 @@
 /**
  * Parses a comma-separated list of browser origins (for example FRONTEND_URL).
- * Invalid, wildcard, and non-http(s) entries are dropped, and the dropped
- * count is returned so callers can warn without logging raw values.
+ * Only bare http(s) origins are accepted: entries with credentials, a path,
+ * a query string, a fragment, wildcards, or other schemes are dropped. The
+ * dropped count is returned so callers can warn without logging raw values.
  */
 export interface ParsedOrigins {
   origins: string[];
   rejected: number;
+}
+
+function toOrigin(value: string): string | undefined {
+  if (value.includes('?') || value.includes('#') || value.includes('*')) {
+    return undefined;
+  }
+
+  try {
+    const url = new URL(value);
+    const isHttp = url.protocol === 'http:' || url.protocol === 'https:';
+    const hasExtras =
+      url.username !== '' || url.password !== '' || url.pathname !== '/';
+    return isHttp && !hasExtras && url.hostname !== '' ? url.origin : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export function parseAllowedOrigins(raw: string | undefined): ParsedOrigins {
@@ -18,15 +35,10 @@ export function parseAllowedOrigins(raw: string | undefined): ParsedOrigins {
       continue;
     }
 
-    try {
-      const url = new URL(value);
-      const isHttp = url.protocol === 'http:' || url.protocol === 'https:';
-      if (!isHttp || url.hostname.includes('*')) {
-        rejected += 1;
-        continue;
-      }
-      origins.add(url.origin);
-    } catch {
+    const origin = toOrigin(value);
+    if (origin) {
+      origins.add(origin);
+    } else {
       rejected += 1;
     }
   }

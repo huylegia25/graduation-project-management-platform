@@ -1,14 +1,13 @@
 import { Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import pg from 'pg';
+import {
+  DatabaseNotConfiguredError,
+  resolveSsl,
+  stripSslParams,
+} from './database-ssl.js';
 
-export class DatabaseNotConfiguredError extends Error {
-  constructor() {
-    super('DATABASE_URL is not configured.');
-    this.name = 'DatabaseNotConfiguredError';
-  }
-}
-
-const TIMEOUT_MS = 5000;
+// Worst case for one check is a connect timeout plus a query timeout (~6 s).
+const TIMEOUT_MS = 3000;
 
 /**
  * Minimal runtime database access for Milestone 0 connectivity checks.
@@ -44,8 +43,8 @@ export class DatabaseService implements OnModuleDestroy {
     }
 
     const pool = new pg.Pool({
-      connectionString,
-      ssl: this.resolveSsl(connectionString),
+      connectionString: stripSslParams(connectionString),
+      ssl: resolveSsl(connectionString),
       max: 1,
       connectionTimeoutMillis: TIMEOUT_MS,
       idleTimeoutMillis: 10_000,
@@ -62,23 +61,5 @@ export class DatabaseService implements OnModuleDestroy {
 
     this.pool = pool;
     return pool;
-  }
-
-  /**
-   * Remote connections are always encrypted. The Supabase pooler certificate
-   * chain is not publicly trusted, so certificate verification is skipped until
-   * a CA bundle is configured (tracked in docs/OPEN_QUESTIONS.md).
-   */
-  private resolveSsl(connectionString: string): pg.PoolConfig['ssl'] {
-    let hostname = '';
-    try {
-      hostname = new URL(connectionString).hostname;
-    } catch {
-      // Let the driver report malformed connection strings as connection errors.
-    }
-    const isLocal = ['localhost', '127.0.0.1', '[::1]', '::1'].includes(
-      hostname,
-    );
-    return isLocal ? false : { rejectUnauthorized: false };
   }
 }

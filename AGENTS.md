@@ -541,7 +541,8 @@ Do not generate a database schema that contradicts the workflow snapshot rules o
 | VITE_API_BASE_URL | Frontend | Public config | Environment-specific API base URL |
 | DATABASE_URL | Backend | Secret | Runtime PostgreSQL connection |
 | DIRECT_URL | Backend / migration tooling | Secret | Separate migration connection, when needed |
-| FRONTEND_URL | Backend | Config | Environment-specific allowed frontend origin |
+| FRONTEND_URL | Backend | Config | Comma-separated allowed frontend origins (bare origins only) |
+| DATABASE_SSL_CA | Backend | Config (optional) | PEM CA overriding the embedded Supabase Root 2021 CA for database TLS verification |
 | PORT | Backend local | Config | Local listening port (3000 by default) |
 
 - Never expose secrets through VITE_ variables; these may be embedded in browser bundles.

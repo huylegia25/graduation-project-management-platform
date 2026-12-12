@@ -1,8 +1,9 @@
 import { ServiceUnavailableException } from '@nestjs/common';
 import {
+  DatabaseConfigurationError,
   DatabaseNotConfiguredError,
-  type DatabaseService,
-} from '../database/database.service.js';
+} from '../database/database-ssl.js';
+import type { DatabaseService } from '../database/database.service.js';
 import { HealthService } from './health.service.js';
 
 describe('HealthService', () => {
@@ -30,6 +31,16 @@ describe('HealthService', () => {
 
   it('maps a missing configuration to not_configured', async () => {
     ping.mockRejectedValue(new DatabaseNotConfiguredError());
+
+    await expect(service.checkDatabase()).rejects.toMatchObject({
+      response: { status: 'not_configured' },
+    });
+  });
+
+  it('maps an invalid configuration to not_configured', async () => {
+    ping.mockRejectedValue(
+      new DatabaseConfigurationError('DATABASE_SSL_CA is invalid.'),
+    );
 
     await expect(service.checkDatabase()).rejects.toMatchObject({
       response: { status: 'not_configured' },

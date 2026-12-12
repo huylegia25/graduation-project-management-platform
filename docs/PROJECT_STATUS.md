@@ -6,12 +6,16 @@ Last updated: 2026-12-13 (Milestone 0, branch `feat/milestone-0-health-check`)
 
 ### Verified (actually executed)
 
-- Local: API lint, unit tests (9), e2e tests (5), and build pass; web lint and build pass.
+- Local: API lint, unit tests (27), e2e tests (5), and build pass; web lint and build pass.
 - Local: `GET /`, `GET /api/v1/health`, and `GET /api/v1/health/db` return 200; `SELECT 1` succeeds against
-  Supabase Development.
-- Local: `/health/db` returns 503 when `DATABASE_URL` is unset or invalid, and when `VERCEL_ENV=production`;
-  `/health` stays 200 in each case.
-- Local: CORS allows `http://localhost:5173` and sends no CORS headers to an unapproved origin.
+  Supabase Development over TLS with full certificate and hostname verification (Supabase Root 2021 CA).
+- Local: a wrong CA and a hostname mismatch are rejected; `sslmode=disable` in `DATABASE_URL` is ignored.
+- Local: `/health/db` returns 503 (`disabled`, `unavailable`, `not_configured`) for production gate, TLS
+  failure, unreachable DB, and invalid `DATABASE_SSL_CA`; bodies and logs contained no password, host, or
+  project reference. `/health` stays 200.
+- Local: no credentials found in any commit or in the working tree; real `.env` files are ignored and untracked.
+- Local: CORS allows `http://localhost:5173`, sends no CORS headers to an unapproved origin, and the origin
+  parser rejects credentials, paths, query strings, fragments, wildcards, and malformed values (unit tests).
 - Local: the status page was checked in a browser for loading, success, and API-unreachable states.
 
 ### Pending

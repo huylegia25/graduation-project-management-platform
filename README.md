@@ -26,7 +26,8 @@ Never commit secrets and never put secrets in `VITE_` variables.
 |---|---|---|---|
 | `DATABASE_URL` | api | Secret | Runtime PostgreSQL connection (Supabase transaction pooler, port 6543) |
 | `DIRECT_URL` | api | Secret | Migration connection (not used in Milestone 0) |
-| `FRONTEND_URL` | api | Config | Comma-separated list of allowed browser origins (no wildcards) |
+| `FRONTEND_URL` | api | Config | Comma-separated list of allowed browser origins (bare origins only: no wildcards, credentials, path, query, or fragment) |
+| `DATABASE_SSL_CA` | api | Config (optional) | PEM CA that overrides the embedded Supabase Root 2021 CA for database TLS verification |
 | `PORT` | api | Config | Local listening port (default 3000) |
 | `VITE_API_BASE_URL` | web | Public config | API base URL for the matching environment |
 
