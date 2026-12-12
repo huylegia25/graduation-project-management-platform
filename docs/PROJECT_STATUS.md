@@ -50,7 +50,9 @@ Tested against the deployments for commit `1816dfb` (the code under test; later 
 
 ### Observations
 
-- Health endpoints set no `Cache-Control` header (see OQ-006). No behaviour change made.
+- Health endpoints now send `Cache-Control: no-store` (200 and 503) via `NoStoreInterceptor` (OQ-006 resolved).
+  Verified locally by e2e tests (lint, unit, e2e, build all exit 0). The hosted Preview must be re-verified
+  manually for this header on the new deployment (earlier hosted results were for commit `1816dfb`).
 
 ### Pending
 

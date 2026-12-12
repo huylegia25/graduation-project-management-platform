@@ -1,4 +1,5 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, UseInterceptors } from '@nestjs/common';
+import { NoStoreInterceptor } from './no-store.interceptor.js';
 import {
   HealthService,
   type ApiHealth,
@@ -6,6 +7,7 @@ import {
 } from './health.service.js';
 
 @Controller('health')
+@UseInterceptors(NoStoreInterceptor)
 export class HealthController {
   constructor(private readonly healthService: HealthService) {}
 

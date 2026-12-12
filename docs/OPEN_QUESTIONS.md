@@ -20,8 +20,8 @@ Unresolved decisions. Do not implement irreversible choices for these without ap
   the browser does not carry the API project's Vercel SSO cookie. Decide how Preview verification should work
   (for example per-project protection exceptions, a shared custom domain, or manual verification only).
   No bypass secrets may be committed or shared.
-- **OQ-006 Health endpoint cache headers.** The health endpoints set no `Cache-Control`. Decide whether to add
-  `Cache-Control: no-store` (recommended) in a later approved change.
+- ~~**OQ-006 Health endpoint cache headers.**~~ Resolved: both health endpoints (including 503 responses) send
+  `Cache-Control: no-store` via `NoStoreInterceptor`; ETag is unchanged.
 
 ## Business rules (from AGENTS.md, still open)
 

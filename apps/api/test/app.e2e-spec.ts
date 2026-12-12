@@ -49,13 +49,16 @@ describe('AppController (e2e)', () => {
       .expect(200);
 
     expect(response.body).toMatchObject({ status: 'ok', service: 'api' });
+    expect(response.headers['cache-control']).toBe('no-store');
   });
 
-  it('/api/v1/health/db (GET) returns ok when the database responds', () => {
-    return request(app.getHttpServer())
+  it('/api/v1/health/db (GET) returns ok when the database responds', async () => {
+    const response = await request(app.getHttpServer())
       .get('/api/v1/health/db')
-      .expect(200)
-      .expect({ status: 'ok' });
+      .expect(200);
+
+    expect(response.body).toEqual({ status: 'ok' });
+    expect(response.headers['cache-control']).toBe('no-store');
   });
 
   it('/api/v1/health/db (GET) returns 503 without leaking details', async () => {
@@ -67,6 +70,7 @@ describe('AppController (e2e)', () => {
 
     expect(response.body).toEqual({ status: 'unavailable' });
     expect(response.text).not.toContain('password');
+    expect(response.headers['cache-control']).toBe('no-store');
   });
 
   it('allows an approved origin and withholds CORS headers from others', async () => {
