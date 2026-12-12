@@ -154,10 +154,6 @@ vite.config.ts.timestamp-*
 .nx/workspace-data
 .nx/migrate-runs
 
-AGENTS.md
-docs
-infra
-
 # Vercel local configuration
 .vercel/
 
