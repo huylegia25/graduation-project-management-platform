@@ -15,6 +15,13 @@ Unresolved decisions. Do not implement irreversible choices for these without ap
   Production receives its own database and when `/health/db` may be enabled there.
 - **OQ-004 Preview CORS origins.** Preview frontend origins change per deployment. Decide whether to rely on a
   stable branch alias only, or maintain an explicit allow-list per Preview.
+- **OQ-005 Preview Deployment Protection vs. cross-origin browser calls.** With Vercel Standard Protection
+  enabled on the API Preview, browser requests from the web Preview are redirected/denied (HTTP 401) because
+  the browser does not carry the API project's Vercel SSO cookie. Decide how Preview verification should work
+  (for example per-project protection exceptions, a shared custom domain, or manual verification only).
+  No bypass secrets may be committed or shared.
+- **OQ-006 Health endpoint cache headers.** The health endpoints set no `Cache-Control`. Decide whether to add
+  `Cache-Control: no-store` (recommended) in a later approved change.
 
 ## Business rules (from AGENTS.md, still open)
 

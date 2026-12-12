@@ -24,13 +24,37 @@ Last updated: 2026-12-13 (Milestone 0, branch `feat/milestone-0-health-check`)
 - Both Vercel deployments for the PR report success (web project and API project `-zpq3`).
 - Web Preview alias: `https://graduation-project-management-platform-git-f703b4-hcmute-itk-22.vercel.app`
 - API Preview alias: `https://graduation-project-management-platform-git-fe0734-hcmute-itk-22.vercel.app`
-- Blocker: unauthenticated requests to both Preview URLs return HTTP 302 (Vercel Deployment Protection), so
-  hosted smoke tests cannot be automated. Manual browser verification is required; protection is not weakened.
+- Agent-side limitation: unauthenticated requests to both Preview URLs return HTTP 302 (Vercel Deployment
+  Protection), so the agent could not run hosted tests; the owner verified manually (below).
+
+### Hosted Preview verification (performed manually by the project owner, not by the agent)
+
+Tested against the deployments for commit `1816dfb` (the code under test; later commits are docs only):
+
+- API Preview `GET /` returned "Hello World!"; `GET /api/v1/health` returned 200 `ok`; `GET /api/v1/health/db`
+  returned 200 `ok` (so Preview connects to Supabase Development with verified TLS).
+- Web Preview status page rendered: Frontend "Running", API "Reachable", Database "Connected". Requests used the
+  API Preview URL, not the Production API. Results held with browser cache disabled.
+- CORS: `https://example.com` got HTTP 200 with no `Access-Control-Allow-Origin` and `Vary: Origin`; the web
+  Preview origin got `Access-Control-Allow-Origin` equal to that exact origin and `Vary: Origin`. No wildcard.
+- Environment variables were set by the owner and not inspected by the agent.
+
+### Known Preview limitation (Vercel Deployment Protection)
+
+- An initial cross-origin HTTP 401 was caused by Vercel Deployment Protection (Vercel SSO nonce cookie). The
+  integration passed after the owner temporarily disabled Authentication on the API Preview project; it has since
+  been restored to Standard Protection.
+- Cross-origin browser calls between the two protected Previews may fail again. Not bypassed, and neither CORS
+  nor application code was changed (see OQ-005).
+- The agent could not run automated hosted tests (HTTP 302 on unauthenticated requests).
+
+### Observations
+
+- Health endpoints set no `Cache-Control` header (see OQ-006). No behaviour change made.
 
 ### Pending
 
-- Hosted Preview smoke tests (manual, browser-based), including Preview-to-Preview communication and CORS.
-- Vercel environment variable confirmation by the project owner (see README, Deployment).
+- Re-verify the Preview after the final documentation push only if the owner wants it (docs-only; no code change).
 - Merge into `main` requires explicit approval.
 
 ### Assumptions / not verified
