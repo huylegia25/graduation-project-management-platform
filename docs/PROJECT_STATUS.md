@@ -20,7 +20,7 @@ Last updated: 2026-12-13 (Milestone 0, branch `feat/milestone-0-health-check`)
 
 ### Preview deployment (verified via GitHub)
 
-- Branch pushed; local `HEAD` equals `origin/feat/milestone-0-health-check` (`1816dfb`). Draft PR #1 opened.
+- Branch pushed; Draft PR #1 opened. Verified code commit: `fb39cbd`.
 - Both Vercel deployments for the PR report success (web project and API project `-zpq3`).
 - Web Preview alias: `https://graduation-project-management-platform-git-f703b4-hcmute-itk-22.vercel.app`
 - API Preview alias: `https://graduation-project-management-platform-git-fe0734-hcmute-itk-22.vercel.app`
@@ -29,15 +29,19 @@ Last updated: 2026-12-13 (Milestone 0, branch `feat/milestone-0-health-check`)
 
 ### Hosted Preview verification (performed manually by the project owner, not by the agent)
 
-Tested against the deployments for commit `1816dfb` (the code under test; later commits are docs only):
+Final hosted verification, tested against the deployments for commit `fb39cbd` (both Vercel Previews confirmed by
+the owner; later commits are docs only). Earlier rounds covered `1816dfb`:
 
-- API Preview `GET /` returned "Hello World!"; `GET /api/v1/health` returned 200 `ok`; `GET /api/v1/health/db`
-  returned 200 `ok` (so Preview connects to Supabase Development with verified TLS).
-- Web Preview status page rendered: Frontend "Running", API "Reachable", Database "Connected". Requests used the
-  API Preview URL, not the Production API. Results held with browser cache disabled.
-- CORS: `https://example.com` got HTTP 200 with no `Access-Control-Allow-Origin` and `Vary: Origin`; the web
-  Preview origin got `Access-Control-Allow-Origin` equal to that exact origin and `Vary: Origin`. No wildcard.
-- Environment variables were set by the owner and not inspected by the agent.
+- API Preview `GET /` returned "Hello World!" (earlier round); `GET /api/v1/health` and `GET /api/v1/health/db`
+  returned 200 `ok` (Preview connects to Supabase Development with verified TLS).
+- Both health endpoints returned `Cache-Control: no-store`, `Age: 0`, `X-Vercel-Cache: MISS`.
+- Web Preview status page: Frontend "Running", API "Reachable", Database "Connected", using the API Preview URL
+  (not Production). Tested with browser cache disabled.
+- CORS: `https://example.com` got no `Access-Control-Allow-Origin`; the exact web Preview origin got a matching
+  `Access-Control-Allow-Origin`. Both responses had `Vary: Origin` and `Cache-Control: no-store`. No wildcard.
+- The owner manually checked the API Production environment variables: `DATABASE_URL` is set for Preview and
+  Development only, not Production. (Not inspected by the agent.)
+- API Vercel Authentication was temporarily disabled for the test and restored to Standard Protection.
 
 ### Known Preview limitation (Vercel Deployment Protection)
 
@@ -50,14 +54,16 @@ Tested against the deployments for commit `1816dfb` (the code under test; later 
 
 ### Observations
 
-- Health endpoints now send `Cache-Control: no-store` (200 and 503) via `NoStoreInterceptor` (OQ-006 resolved).
-  Verified locally by e2e tests (lint, unit, e2e, build all exit 0). The hosted Preview must be re-verified
-  manually for this header on the new deployment (earlier hosted results were for commit `1816dfb`).
+- Health endpoints send `Cache-Control: no-store` (200 and 503) via `NoStoreInterceptor` (OQ-006 resolved).
+  Agent-performed local checks: API lint, unit, e2e, and build all exit 0. Owner confirmed the header on the
+  hosted Preview for `fb39cbd`.
 
 ### Pending
 
-- Re-verify the Preview after the final documentation push only if the owner wants it (docs-only; no code change).
-- Merge into `main` requires explicit approval.
+- Merge into `main` requires explicit owner approval. After merge: Production smoke test (frontend loads, API
+  `/` and `/api/v1/health` return 200, `/api/v1/health/db` returns 503 `disabled`, CORS for the Production
+  frontend origin only).
+- OQ-005 (Preview Deployment Protection vs. cross-origin calls) remains open.
 
 ### Assumptions / not verified
 
