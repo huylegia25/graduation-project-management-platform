@@ -18,9 +18,18 @@ Last updated: 2026-12-13 (Milestone 0, branch `feat/milestone-0-health-check`)
   parser rejects credentials, paths, query strings, fragments, wildcards, and malformed values (unit tests).
 - Local: the status page was checked in a browser for loading, success, and API-unreachable states.
 
+### Preview deployment (verified via GitHub)
+
+- Branch pushed; local `HEAD` equals `origin/feat/milestone-0-health-check` (`1816dfb`). Draft PR #1 opened.
+- Both Vercel deployments for the PR report success (web project and API project `-zpq3`).
+- Web Preview alias: `https://graduation-project-management-platform-git-f703b4-hcmute-itk-22.vercel.app`
+- API Preview alias: `https://graduation-project-management-platform-git-fe0734-hcmute-itk-22.vercel.app`
+- Blocker: unauthenticated requests to both Preview URLs return HTTP 302 (Vercel Deployment Protection), so
+  hosted smoke tests cannot be automated. Manual browser verification is required; protection is not weakened.
+
 ### Pending
 
-- Preview deployment verification (frontend and API Preview URLs, Preview-to-Preview communication, CORS).
+- Hosted Preview smoke tests (manual, browser-based), including Preview-to-Preview communication and CORS.
 - Vercel environment variable confirmation by the project owner (see README, Deployment).
 - Merge into `main` requires explicit approval.
 
