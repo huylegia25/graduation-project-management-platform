@@ -1,6 +1,18 @@
 # Project Status
 
-Last updated: 2026-12-13 (Milestone 0, branch `feat/milestone-0-health-check`)
+Last updated: 2026-12-13 (Milestone 0 closed; `main` at `cdf2a53`)
+
+## Summary
+
+- **Milestone 0: COMPLETED** (approved by the owner on 2026-12-13).
+- PR #1 (branch `feat/milestone-0-health-check`, 9 commits) was squash-merged into `main` as commit
+  `cdf2a53d39b4c1835c112486ef103070b8ed9179` (merged 2026-12-12T23:28:03Z UTC). The feature branch has not been
+  deleted.
+- **Next milestone: Milestone 1 (backend foundation and database), not started.**
+- Production: both Vercel Production deployments were verified manually by the owner against the agreed
+  acceptance criteria (passed). Production has no database; `/api/v1/health/db` is intentionally disabled there
+  (503 `disabled`) and Production must never connect to Supabase Development.
+- Open limitation: OQ-005 (Preview Deployment Protection vs. cross-origin calls). OQ-006 is resolved.
 
 ## Milestone 0
 
@@ -20,7 +32,7 @@ Last updated: 2026-12-13 (Milestone 0, branch `feat/milestone-0-health-check`)
 
 ### Preview deployment (verified via GitHub)
 
-- Branch pushed; Draft PR #1 opened. Verified code commit: `fb39cbd`.
+- Branch pushed; PR #1 opened as draft, later marked ready and merged. Verified code commit: `fb39cbd`.
 - Both Vercel deployments for the PR report success (web project and API project `-zpq3`).
 - Web Preview alias: `https://graduation-project-management-platform-git-f703b4-hcmute-itk-22.vercel.app`
 - API Preview alias: `https://graduation-project-management-platform-git-fe0734-hcmute-itk-22.vercel.app`
@@ -58,12 +70,16 @@ the owner; later commits are docs only). Earlier rounds covered `1816dfb`:
   Agent-performed local checks: API lint, unit, e2e, and build all exit 0. Owner confirmed the header on the
   hosted Preview for `fb39cbd`.
 
+### Production verification (performed manually by the project owner, not by the agent)
+
+- After the merge, the owner verified both Production deployments; the Production smoke tests passed
+  according to the agreed acceptance criteria. Details beyond that were not supplied to the agent.
+- The agent did not run any Production tests and did not change any Production configuration.
+
 ### Pending
 
-- Merge into `main` requires explicit owner approval. After merge: Production smoke test (frontend loads, API
-  `/` and `/api/v1/health` return 200, `/api/v1/health/db` returns 503 `disabled`, CORS for the Production
-  frontend origin only).
-- OQ-005 (Preview Deployment Protection vs. cross-origin calls) remains open.
+- None for Milestone 0. Remaining follow-ups: OQ-005, OQ-001, OQ-003 (Production database), and the Supabase CA
+  rotation before 2031-04-26 (see [OPEN_QUESTIONS.md](./OPEN_QUESTIONS.md)).
 
 ### Assumptions / not verified
 
