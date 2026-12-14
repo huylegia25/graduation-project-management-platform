@@ -92,3 +92,51 @@ describe('AppController (e2e)', () => {
     expect(rejected.headers['access-control-allow-origin']).toBeUndefined();
   });
 });
+
+describe('Health database checks with the real DatabaseService (e2e)', () => {
+  let app: INestApplication<App>;
+
+  beforeEach(async () => {
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+
+    app = moduleFixture.createNestApplication();
+    configureApp(app);
+    await app.init();
+  });
+
+  afterEach(async () => {
+    await app.close();
+    vi.unstubAllEnvs();
+  });
+
+  it('boots and answers /health without any database configuration', async () => {
+    vi.stubEnv('DATABASE_URL', '');
+
+    await request(app.getHttpServer()).get('/api/v1/health').expect(200);
+  });
+
+  it('/api/v1/health/db returns 503 not_configured without DATABASE_URL', async () => {
+    vi.stubEnv('DATABASE_URL', '');
+
+    const response = await request(app.getHttpServer())
+      .get('/api/v1/health/db')
+      .expect(503);
+
+    expect(response.body).toEqual({ status: 'not_configured' });
+    expect(response.headers['cache-control']).toBe('no-store');
+  });
+
+  it('/api/v1/health/db stays disabled in Production even with a URL set', async () => {
+    vi.stubEnv('VERCEL_ENV', 'production');
+    vi.stubEnv('DATABASE_URL', 'postgresql://u:p@db.invalid:6543/postgres');
+
+    const response = await request(app.getHttpServer())
+      .get('/api/v1/health/db')
+      .expect(503);
+
+    expect(response.body).toEqual({ status: 'disabled' });
+    expect(response.headers['cache-control']).toBe('no-store');
+  });
+});
