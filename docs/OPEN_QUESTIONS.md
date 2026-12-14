@@ -15,6 +15,9 @@ Unresolved decisions. Do not implement irreversible choices for these without ap
   Production receives its own database and when `/health/db` may be enabled there.
 - **OQ-004 Preview CORS origins.** Preview frontend origins change per deployment. Decide whether to rely on a
   stable branch alias only, or maintain an explicit allow-list per Preview.
+  Observed in Milestone 1 (S2): the Preview values of `FRONTEND_URL` and `VITE_API_BASE_URL` still pointed at the
+  Milestone 0 branch aliases and had to be updated manually and both projects redeployed (see PROJECT_STATUS).
+  Until decided, repeat that manual update for every new milestone branch. No automation is planned yet.
 - **OQ-005 Preview Deployment Protection vs. cross-origin browser calls.** With Vercel Standard Protection
   enabled on the API Preview, browser requests from the web Preview are redirected/denied (HTTP 401) because
   the browser does not carry the API project's Vercel SSO cookie. Decide how Preview verification should work
@@ -22,6 +25,11 @@ Unresolved decisions. Do not implement irreversible choices for these without ap
   No bypass secrets may be committed or shared.
 - ~~**OQ-006 Health endpoint cache headers.**~~ Resolved: both health endpoints (including 503 responses) send
   `Cache-Control: no-store` via `NoStoreInterceptor`; ETag is unchanged.
+
+- **OQ-014 Dependency vulnerabilities.** `npm audit` reports 10 findings (3 on the Prisma CLI chain
+  `prisma` -> `@prisma/config` -> `effect@3.20.0`, 7 dev-only). Not loaded at runtime (see
+  [DEPENDENCY_AUDIT.md](./DEPENDENCY_AUDIT.md)); no change was made. Owner to decide on an `effect` override,
+  removing the unused `@nestjs/mau`, a `@nestjs/cli` update, and confirming the Vercel bundle contents.
 
 ## Business rules (from AGENTS.md, still open)
 

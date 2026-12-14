@@ -1,14 +1,15 @@
 # Project Status
 
-Last updated: 2026-12-13 (Milestone 0 closed; `main` at `cdf2a53`)
+Last updated: 2026-12-14 (Milestone 1 in progress: S1 and S2 completed; `main` at `f3d78c8`)
 
 ## Summary
 
 - **Milestone 0: COMPLETED** (approved by the owner on 2026-12-13).
 - PR #1 (branch `feat/milestone-0-health-check`, 9 commits) was squash-merged into `main` as commit
-  `cdf2a53d39b4c1835c112486ef103070b8ed9179` (merged 2026-12-12T23:28:03Z UTC). The feature branch has not been
-  deleted.
-- **Next milestone: Milestone 1 (backend foundation and database), not started.**
+  `cdf2a53d39b4c1835c112486ef103070b8ed9179` (merged 2026-12-12T23:28:03Z UTC). PR #2 (docs) was squash-merged as
+  `f3d78c8`. The feature branches have not been deleted.
+- **Milestone 1 (backend foundation and database): IN PROGRESS** on branch `feat/milestone-1-backend-foundation`
+  (draft PR #3, not merged). S1 and S2 are completed; S3 is not started. See "Milestone 1" below.
 - Production: both Vercel Production deployments were verified manually by the owner against the agreed
   acceptance criteria (passed). Production has no database; `/api/v1/health/db` is intentionally disabled there
   (503 `disabled`) and Production must never connect to Supabase Development.
@@ -86,6 +87,67 @@ the owner; later commits are docs only). Earlier rounds covered `1816dfb`:
 - Vercel environment variables were configured by the owner and have not been inspected by the agent.
 - Production has no database yet; `/health/db` is disabled there by design.
 
+## Milestone 1 (in progress)
+
+Approved scope: Prisma 7.10.1, lazy `DatabaseService`, only the `workflow_component_definitions` table, immutable
+seed, global validation and error handling, Swagger (disabled in Production), RLS without client policies.
+Stages are approved one at a time by the owner.
+
+| Stage | Content | Status |
+| --- | --- | --- |
+| S1 | Prisma tooling and strict-TLS migration connection (no models) | Completed (commit `81ce67c`) |
+| S2 | `DatabaseService` on PrismaClient + `PrismaPg`, Preview deployment #1 | **Completed** (commit `9928b56`) |
+| S3 | `workflow_component_definitions` model and migration (approval gate A) | Not started; plan awaiting approval |
+| S4 | Immutable seed (approval gate B) | Not started |
+| S5 | Validation, exception filter, Swagger, Preview #2 | Not started |
+| S6 | Database integration tests (needs an approved isolation strategy first) | Not started |
+| S7 | README, `.env.example`, decisions, ERD, final Preview | Not started |
+
+### S2: checks performed by the agent (local, automated)
+
+- API: oxlint, `tsc --noEmit`, `prisma validate`, `prisma generate`, and `build` exit 0; 43 unit tests and 8 e2e
+  tests pass (previously 27 and 5).
+- `prisma validate` and `npm run build` also exit 0 with `DATABASE_URL`/`DIRECT_URL`/`DATABASE_SSL_CA` removed from the
+  process environment (`DOTENV_CONFIG_PATH` pointing to a missing file). The built app starts without them.
+- Built app against Supabase Development (transaction pooler, verified TLS): `/health/db` 200 `ok`; with
+  `VERCEL_ENV=production` 503 `disabled`; without `DATABASE_URL` 503 `not_configured`; unreachable URL 503
+  `unavailable` (log shows only an error code). `Cache-Control: no-store` was present on every response.
+- A single `PrismaClient` per instance is proven by unit tests (including concurrent first use); it was not
+  measured at the database level.
+- Not verified: CRUD and interactive transactions through the transaction pooler (deferred to later stages).
+
+### S2: Preview verification (performed manually by the project owner, not by the agent)
+
+- Both Preview deployments (Web and API) were Ready for commit `9928b56` before the configuration-only
+  redeployments described below.
+- API `GET /` returns `Hello World!`; `GET /api/v1/health` returns 200 `ok`; `GET /api/v1/health/db` returns 200
+  `{"status":"ok"}` (Preview reaches Supabase Development through Prisma).
+- Both health endpoints return `Cache-Control: no-store` and `X-Vercel-Cache: MISS`.
+- CORS: `Origin: https://example.com` receives no `Access-Control-Allow-Origin`; the exact Web Preview origin
+  receives a matching header; both responses include `Vary: Origin`.
+- The Web Preview shows Frontend Running, API Reachable, and Database Connected; DevTools shows HTTP 200 for both
+  health requests with browser caching disabled.
+- API Deployment Protection was restored to Standard Protection after testing. OQ-005 remains a known limitation.
+- The agent could not run hosted tests (HTTP 302 on unauthenticated requests) and did not inspect Vercel variables.
+- Preview URLs (branch aliases):
+  - Web: `https://graduation-project-management-platform-git-504b41-hcmute-itk-22.vercel.app`
+  - API: `https://graduation-project-management-platform-git-366ad3-hcmute-itk-22.vercel.app`
+
+### Preview environment variable issue (resolved by the owner, no code change)
+
+- Symptom: the first hosted integration check failed. Cause: the Preview values of `FRONTEND_URL` (API project) and
+  `VITE_API_BASE_URL` (Web project) still pointed at the Milestone 0 branch aliases, so the new Preview Web
+  origin was rejected by CORS and the new Web build called the old API.
+- Resolution: the owner set both variables to the new branch aliases and redeployed both projects.
+- **Operating rule for every new milestone branch:** Preview aliases are branch-specific (OQ-004). Before hosted
+  verification, update `FRONTEND_URL` (API, Preview) and `VITE_API_BASE_URL` (Web, Preview) to the new aliases and
+  redeploy, since both values are read at build or start time. No automation is implemented yet.
+
+### Dependency vulnerabilities
+
+- Reassessed after S2; no confirmed issue blocks S2 or S3. Details, evidence, uncertainties, and options:
+  [DEPENDENCY_AUDIT.md](./DEPENDENCY_AUDIT.md). No dependency was changed, upgraded, or downgraded.
+
 ## Baseline URLs (owner-reported)
 
 - Frontend Production: https://graduation-project-management-platf-rose.vercel.app
@@ -94,7 +156,8 @@ the owner; later commits are docs only). Earlier rounds covered `1816dfb`:
 ## Database and migrations
 
 - Supabase Development project: `graduation-platform-dev` (connectivity verified with `SELECT 1` only).
-- No Prisma schema, migrations, or seed data exist. None were run.
+- Prisma 7.10.1 is configured (`apps/api/prisma/schema.prisma` has no models). No migrations or seed data exist and
+  none were run; no tables were created in Supabase Development.
 
 ## Blockers and open items
 

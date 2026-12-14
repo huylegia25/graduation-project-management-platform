@@ -59,3 +59,22 @@
 
 - `AGENTS.md`, `docs/`, and `infra/` are no longer git-ignored. `infra/compose.yaml` is empty and not
   committed (Docker PostgreSQL is optional and out of scope for Milestone 0).
+
+## D-007: Prisma and the runtime database layer (Milestone 1, S1 and S2; supersedes D-002's `pg` pool)
+
+- Prisma `7.10.1` (`prisma`, `@prisma/client`, `@prisma/adapter-pg`) is pinned to exact matching versions. npm's
+  `latest` for `prisma` is an 8.0 release candidate and is not used. Always run Prisma through npm scripts, never
+  `npx prisma`, which could resolve to another major version.
+- `DatabaseService` creates one `PrismaClient` + `PrismaPg` lazily per application instance; nothing connects at
+  startup and the app boots without `DATABASE_URL`. Pool limits and timeouts from D-002 are unchanged; the health
+  check runs `$queryRaw`. The generated client lives in `src/generated/prisma` (git-ignored, produced by
+  `prisma generate` during `build`, `lint`, and tests).
+- Runtime uses `DATABASE_URL` (transaction pooler). Prisma CLI uses `DIRECT_URL` (session pooler) through
+  `prisma.config.ts`; the CLI never runs automatically on build, deploy, or startup.
+- TLS (extends D-003): the runtime keeps `rejectUnauthorized: true` with the Supabase Root 2021 CA. For the CLI the
+  schema engine uses native TLS, so `buildMigrationUrl` writes the CA to a private per-process temp file and appends
+  `sslmode=require&sslaccept=strict&sslcert=<file>`; the file content is verified and removed on exit. All
+  SSL-related query parameters (now including `ssl`, `sslaccept`, `sslidentity`, `sslpassword`) are stripped from
+  incoming URLs so none can weaken verification.
+- Verified strict CLI TLS against Supabase Development (`migrate status`); a wrong CA and a hostname mismatch are
+  rejected. CRUD and interactive transactions through the transaction pooler are not yet verified.
