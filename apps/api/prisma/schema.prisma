@@ -1,0 +1,12 @@
+// Milestone 1 / S1: Prisma infrastructure only. Models are added in later stages.
+// The connection URL is not part of the schema; prisma.config.ts supplies it
+// to the CLI and the runtime passes a driver adapter to PrismaClient.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}

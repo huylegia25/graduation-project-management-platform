@@ -46,7 +46,7 @@ export function stripSslParams(connectionString: string): string {
   return kept.length > 0 ? `${base}?${kept.join('&')}` : base;
 }
 
-function isLocalHost(connectionString: string): boolean {
+export function isLocalHost(connectionString: string): boolean {
   try {
     return LOCAL_HOSTS.has(new URL(connectionString).hostname.toLowerCase());
   } catch {
@@ -55,7 +55,7 @@ function isLocalHost(connectionString: string): boolean {
   }
 }
 
-function resolveCa(override: string | undefined): string {
+export function resolveCa(override: string | undefined): string {
   const value = override?.trim();
   if (!value) {
     return SUPABASE_ROOT_CA_2021;
