@@ -30,12 +30,12 @@ Unresolved decisions. Do not implement irreversible choices for these without ap
   `prisma` -> `@prisma/config` -> `effect@3.20.0`, 7 dev-only). Not loaded at runtime (see
   [DEPENDENCY_AUDIT.md](./DEPENDENCY_AUDIT.md)); no change was made. Owner to decide on an `effect` override,
   removing the unused `@nestjs/mau`, a `@nestjs/cli` update, and confirming the Vercel bundle contents.
-- **OQ-015 Supabase Data API exposure of the `public` schema.** The agent could not determine from the database
-  whether `public` is exposed through the Data API (dashboard setting, not changed). Migrations secure the
-  application tables regardless (RLS enabled, `anon`/`authenticated` privileges revoked, `_prisma_migrations`
-  revoked from every API role), but `service_role` keeps full privileges on `workflow_component_definitions`
-  through Supabase's default ACLs (accepted for now). Owner to confirm the Data API setting in the dashboard and
-  decide whether `public` should be removed from the exposed schemas.
+- ~~**OQ-015 Supabase Data API exposure of the `public` schema.**~~ Resolved (2026-12-16, owner verification in the
+  Supabase Development dashboard): the Data API is disabled and no schema can be queried through it. The
+  migration-level controls (RLS without policies, revoked `anon`/`authenticated` privileges, `_prisma_migrations`
+  revoked from every API role) remain as defense in depth; `service_role` keeps full privileges on
+  `workflow_component_definitions` via Supabase default ACLs. **Reassess API exposure and privileges if the Data API
+  is ever enabled** (Development or Production), and verify the Production project's setting separately (OQ-003).
 
 ## Business rules (from AGENTS.md, still open)
 
@@ -44,3 +44,7 @@ Unresolved decisions. Do not implement irreversible choices for these without ap
 - **OQ-011** Individual versus group projects (join tables are planned, UI and rules stay simple at first).
 - **OQ-012** Provisional policy: UNIVERSITY_ADMIN records official evaluation results.
 - **OQ-013** Provisional policy: who must confirm completion and which conditions are required.
+- **OQ-016** Semantics when `TOPIC_REGISTRATION.lecturerApprovalRequired` or `requireLecturerPreference` is false (no automatic approval is assumed; who reviews or assigns the supervisor).
+- **OQ-017** Progress reporting schedule: anchor date, reporting windows, deadline time, timezone, and late-submission semantics (not implemented in S4; needed in M6).
+- **OQ-018** `FINAL_DOCUMENT_SUBMISSION` limits (1-50 MiB, default 20, PDF/DOC/DOCX) are provisional and must be verified against the real upload architecture and storage limits (for example the Vercel request body limit and Supabase plan limits) in M6.
+- **OQ-019** Whether both completion confirmations may be disabled together, and the full completion rules (see OQ-013) for M7.

@@ -90,7 +90,7 @@
   DELETE is intentionally not blocked. `updated_at` is Prisma-managed (`@updatedAt`); raw SQL must set it itself.
 - RLS is enabled with no policies and without FORCE. `anon` and `authenticated` are revoked on this table only.
   The `REVOKE` fails loudly if a role is missing. `service_role` retains full privileges through Supabase default
-  ACLs (accepted; see OQ-015). No schema-wide or default privileges were changed.
+  ACLs (accepted; see OQ-015, resolved: the Data API is disabled on Supabase Development). No schema-wide or default privileges were changed.
 - Second migration `20261215164500_secure_prisma_migrations_table` enables RLS on `public._prisma_migrations` and
   revokes all privileges from `PUBLIC`, `anon`, `authenticated`, and `service_role`; the owner keeps access (no
   FORCE). It is wrapped in a `to_regclass` check because Prisma creates `_prisma_migrations` in real databases but
@@ -103,3 +103,13 @@
   `service_role` to exist first (cluster-level roles; they also exist for shadow databases on the same cluster).
 - Applied migrations are never edited (checksums are recorded in `_prisma_migrations`); fixes ship as new migrations.
   `apps/api/prisma/migrations/.gitattributes` pins LF line endings so `core.autocrlf` cannot alter the checksummed bytes.
+
+## D-009: Immutable workflow component catalog seed (Milestone 1, S4)
+
+- Seed data (version 1, `is_active = true` on creation) lives in `apps/api/src/database/seed/` (inside `src` so it compiles with `nest build`; no new dependency). `is_active` makes a definition selectable only; it enables nothing for any university.
+- Definitions: `TOPIC_REGISTRATION` (`lecturerApprovalRequired` default true, `requireLecturerPreference` default true), `PROGRESS_REPORTING` (`frequency` WEEKLY/BIWEEKLY default WEEKLY, `dueDayOfWeek` ISO 1-7 no default, `allowLateSubmission` default false), `FINAL_DOCUMENT_SUBMISSION` (`allowedFileTypes` from PDF/DOC/DOCX default [PDF, DOCX], `maxFileSizeMiB` 1-50 default 20, provisional), `PROJECT_COMPLETION` (student and supervisor confirmation default true, `requireEvaluationRecorded` default false). Schemas are JSON Schema 2020-12, `additionalProperties: false`, all properties required. No automatic approval or completion is implied by any setting.
+- Strategy: manual CLI (`npm run db:seed:dry-run` / `db:seed:apply` after `npm run build`), never run by build, deployment, or startup. One transaction on `DIRECT_URL` (session pooler, strict TLS) with an advisory lock; missing rows are created, identical rows are left unchanged (`is_active` ignored, never reactivated), any difference in display name, description, or settings schema aborts and rolls back everything. Never update, upsert, or delete; changes ship as a new version. Dry-run is the default, runs in a read-only transaction, and only `--apply` writes.
+- Fail-closed guards: `SEED_EXPECTED_PROJECT_REF` (passed in the command environment, never stored) must match both `DIRECT_URL` and `DATABASE_URL`; Supabase pooler host and port 5432 only; refuses `NODE_ENV=production` and any Vercel environment. There is no loopback exception. Output contains only masked identifiers, keys, versions, and outcomes.
+- Unit tests use a mock transaction: they verify the logic, transaction usage, and error propagation, not real database rollback. Real database behavior is verified at the apply gate and in S6.
+- Settings validation (library choice, for example Ajv) is deferred to Milestone 4 with its own dependency approval.
+- The advisory lock statement must cast its result (`pg_advisory_xact_lock(...)::text`): Prisma `queryRaw` fails with P2010 on the `void` result. The guard requires both `DIRECT_URL` (session pooler, 5432) and `DATABASE_URL` (transaction pooler, 6543) to match the expected project reference.

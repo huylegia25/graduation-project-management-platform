@@ -1,6 +1,6 @@
-# Project Status
+﻿# Project Status
 
-Last updated: 2026-12-16 (Milestone 1 in progress: S1, S2 and S3 completed pending hosted Preview check; `main` at `f3d78c8`)
+Last updated: 2026-12-16 (Milestone 1 in progress: S1, S2 and S3 completed; S4 seed applied to Development; `main` at `f3d78c8`)
 
 ## Summary
 
@@ -9,8 +9,8 @@ Last updated: 2026-12-16 (Milestone 1 in progress: S1, S2 and S3 completed pendi
   `cdf2a53d39b4c1835c112486ef103070b8ed9179` (merged 2026-12-12T23:28:03Z UTC). PR #2 (docs) was squash-merged as
   `f3d78c8`. The feature branches have not been deleted.
 - **Milestone 1 (backend foundation and database): IN PROGRESS** on branch `feat/milestone-1-backend-foundation`
-  (draft PR #3, not merged). S1 and S2 are completed; S3 is applied to Supabase Development and verified locally
-  (hosted Preview verification by the owner pending). See "Milestone 1" below.
+  (draft PR #3, not merged). S1, S2 and S3 are completed (S3 hosted Preview verified by the owner);   S4
+  (seed) is applied to Supabase Development and awaits hosted Preview verification. See "Milestone 1" below.
 - Production: both Vercel Production deployments were verified manually by the owner against the agreed
   acceptance criteria (passed). Production has no database; `/api/v1/health/db` is intentionally disabled there
   (503 `disabled`) and Production must never connect to Supabase Development.
@@ -98,8 +98,8 @@ Stages are approved one at a time by the owner.
 | --- | --- | --- |
 | S1 | Prisma tooling and strict-TLS migration connection (no models) | Completed (commit `81ce67c`) |
 | S2 | `DatabaseService` on PrismaClient + `PrismaPg`, Preview deployment #1 | **Completed** (commit `9928b56`) |
-| S3 | `workflow_component_definitions` model, migration, and `_prisma_migrations` hardening (approval gate A) | Migrations applied to Supabase Development and verified by the agent; hosted Preview check pending (owner) |
-| S4 | Immutable seed (approval gate B) | Not started |
+| S3 | `workflow_component_definitions` model, migration, and `_prisma_migrations` hardening (approval gate A) | **Completed** (commit `39fbd07`; migrations applied to Supabase Development; hosted Preview verified by the owner) |
+| S4 | Immutable seed (approval gate B) | Seed applied to Supabase Development (Gate B approved); hosted Preview verification pending |
 | S5 | Validation, exception filter, Swagger, Preview #2 | Not started |
 | S6 | Database integration tests (needs an approved isolation strategy first) | Not started |
 | S7 | README, `.env.example`, decisions, ERD, final Preview | Not started |
@@ -141,10 +141,15 @@ reports, never recorded here), session pooler port 5432 (`DIRECT_URL`) and trans
   without any Supabase roles was not tested (the first migration is known to fail on the missing `anon`).
 - Not tested against a real Prisma shadow database on Supabase (`migrate dev` was never run there).
 
-### S3: hosted Preview verification
+### S3: hosted Preview verification (performed manually by the project owner, not by the agent)
 
-- Pending: the owner must run the hosted smoke tests (Preview deployments for the pushed commit). The agent cannot
-  run them (Deployment Protection, OQ-005).
+- For commit `39fbd07` both Preview deployments (Web and API) were Ready. `GET /` returns 200 `Hello World!`;
+  `GET /api/v1/health` and `GET /api/v1/health/db` return 200 with `Cache-Control: no-store`.
+- CORS allows the exact Web Preview origin and sends no `Access-Control-Allow-Origin` for `https://example.com`.
+- The Web Preview shows Frontend Running, API Reachable, and Database Connected; both health requests return 200
+  with browser caching disabled.
+- The owner confirmed in the Supabase Development dashboard that the Data API is disabled and no schema can be
+  queried through it (resolves OQ-015). API exposure and privileges must be reassessed if the Data API is enabled.
 
 - API: oxlint, `tsc --noEmit`, `prisma validate`, `prisma generate`, and `build` exit 0; 43 unit tests and 8 e2e
   tests pass (previously 27 and 5).
@@ -174,6 +179,31 @@ reports, never recorded here), session pooler port 5432 (`DIRECT_URL`) and trans
   - Web: `https://graduation-project-management-platform-git-504b41-hcmute-itk-22.vercel.app`
   - API: `https://graduation-project-management-platform-git-366ad3-hcmute-itk-22.vercel.app`
 
+### S4: seed applied to Supabase Development (Gate B)
+
+- Files: `apps/api/src/database/seed/` (data, logic, guard, CLI, spec), two `package.json` scripts, `.env.example`
+  note. Design: D-009. No schema, migration, permission, or dependency change.
+- Local checks: lint, build, `prisma validate`, 72 unit tests, and 8 e2e tests pass. Unit tests are mock-based and
+  do not prove real database rollback (deferred to S6 isolated integration tests; no conflicting data was
+  introduced into the shared Development database).
+- Guard fix: `DATABASE_URL` was optional in the guard; it is now required, must match the project reference, and
+  must use the transaction pooler (port 6543). Tests added.
+- First apply attempt failed with Prisma `P2010` and wrote nothing (table stayed at 0 rows). Cause, confirmed with
+  a sanitized diagnostic on Development: Prisma `$queryRaw` cannot deserialize the `void` result of
+  `pg_advisory_xact_lock`. Fix: `SELECT pg_advisory_xact_lock(hashtext($1::text)::bigint)::text`. The lock is held
+  during the transaction and is free afterwards (verified).
+- Preflight (target project `bmyr...dsbp`): both URLs match; `DIRECT_URL` session pooler 5432, `DATABASE_URL`
+  transaction pooler 6543; TLS 1.3 with certificate verification on both; both migrations finished, not rolled
+  back, checksums match the files; table had 0 rows; PostgreSQL 17.12.
+- Apply (once): 4 created, 4 rows written. Post-checks: exactly 4 rows (TOPIC_REGISTRATION, PROGRESS_REPORTING,
+  FINAL_DOCUMENT_SUBMISSION, PROJECT_COMPLETION), version 1, `is_active = true`, display names, descriptions, and
+  full `settings_schema` equal the seed data; RLS on, FORCE off, no policies on both tables; ACLs unchanged
+  (`_prisma_migrations` owner only; `workflow_component_definitions` owner + `service_role`, as accepted in D-008);
+  4 constraints, 3 indexes, 1 trigger; `DatabaseService.ping()` ok; Prisma `count()` = 4.
+- Dry-run afterwards: 4 unchanged, 0 writes. Idempotency apply (once): 4 unchanged, 0 writes; a hash over IDs,
+  `created_at`, `updated_at`, and `is_active` was identical before and after.
+- Limitations: real rollback on conflicting content is not tested against a real database yet (S6). Settings
+  validation library is deferred to M4. Open questions OQ-016 to OQ-019 added.
 ### Preview environment variable issue (resolved by the owner, no code change)
 
 - Symptom: the first hosted integration check failed. Cause: the Preview values of `FRONTEND_URL` (API project) and
