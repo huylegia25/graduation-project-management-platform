@@ -78,3 +78,28 @@
   incoming URLs so none can weaken verification.
 - Verified strict CLI TLS against Supabase Development (`migrate status`); a wrong CA and a hostname mismatch are
   rejected. CRUD and interactive transactions through the transaction pooler are not yet verified.
+
+## D-008: `workflow_component_definitions` schema and migration security (Milestone 1, S3)
+
+- Table `public.workflow_component_definitions` (Prisma model `WorkflowComponentDefinition`) is versioned per key:
+  `UNIQUE (key, version)`, `CHECK (version >= 1)`, uppercase key format, `settings_schema` must be a JSON object,
+  and a partial unique index allows at most one active version per key. `is_active` defaults to `false`; a version
+  switch must deactivate the old version before activating the new one inside one transaction.
+- A trigger blocks value changes to `id`, `key`, `version`, `settings_schema`, and `created_at` (`IS DISTINCT FROM`).
+  Its function is schema-qualified, uses `SET search_path = pg_catalog, pg_temp`, and is not `SECURITY DEFINER`.
+  DELETE is intentionally not blocked. `updated_at` is Prisma-managed (`@updatedAt`); raw SQL must set it itself.
+- RLS is enabled with no policies and without FORCE. `anon` and `authenticated` are revoked on this table only.
+  The `REVOKE` fails loudly if a role is missing. `service_role` retains full privileges through Supabase default
+  ACLs (accepted; see OQ-015). No schema-wide or default privileges were changed.
+- Second migration `20261215164500_secure_prisma_migrations_table` enables RLS on `public._prisma_migrations` and
+  revokes all privileges from `PUBLIC`, `anon`, `authenticated`, and `service_role`; the owner keeps access (no
+  FORCE). It is wrapped in a `to_regclass` check because Prisma creates `_prisma_migrations` in real databases but
+  not in the shadow database: the unconditional version failed `migrate diff --from-migrations` with P3006.
+- Both migrations use an explicit `BEGIN`/`COMMIT` (Prisma does not wrap PostgreSQL migrations). Prisma's own
+  history bookkeeping lies outside that transaction: in an isolated failure test (missing `service_role`) the SQL
+  rolled back completely, but `_prisma_migrations` kept an unfinished row and `migrate status` demanded
+  `migrate resolve`. The Prisma error text was `current transaction is aborted`, hiding the root cause.
+- Replaying these migrations on a non-Supabase PostgreSQL requires the roles `anon`, `authenticated`, and
+  `service_role` to exist first (cluster-level roles; they also exist for shadow databases on the same cluster).
+- Applied migrations are never edited (checksums are recorded in `_prisma_migrations`); fixes ship as new migrations.
+  `apps/api/prisma/migrations/.gitattributes` pins LF line endings so `core.autocrlf` cannot alter the checksummed bytes.

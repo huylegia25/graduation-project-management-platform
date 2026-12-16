@@ -30,6 +30,12 @@ Unresolved decisions. Do not implement irreversible choices for these without ap
   `prisma` -> `@prisma/config` -> `effect@3.20.0`, 7 dev-only). Not loaded at runtime (see
   [DEPENDENCY_AUDIT.md](./DEPENDENCY_AUDIT.md)); no change was made. Owner to decide on an `effect` override,
   removing the unused `@nestjs/mau`, a `@nestjs/cli` update, and confirming the Vercel bundle contents.
+- **OQ-015 Supabase Data API exposure of the `public` schema.** The agent could not determine from the database
+  whether `public` is exposed through the Data API (dashboard setting, not changed). Migrations secure the
+  application tables regardless (RLS enabled, `anon`/`authenticated` privileges revoked, `_prisma_migrations`
+  revoked from every API role), but `service_role` keeps full privileges on `workflow_component_definitions`
+  through Supabase's default ACLs (accepted for now). Owner to confirm the Data API setting in the dashboard and
+  decide whether `public` should be removed from the exposed schemas.
 
 ## Business rules (from AGENTS.md, still open)
 

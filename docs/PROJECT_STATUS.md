@@ -1,6 +1,6 @@
 # Project Status
 
-Last updated: 2026-12-14 (Milestone 1 in progress: S1 and S2 completed; `main` at `f3d78c8`)
+Last updated: 2026-12-16 (Milestone 1 in progress: S1, S2 and S3 completed pending hosted Preview check; `main` at `f3d78c8`)
 
 ## Summary
 
@@ -9,7 +9,8 @@ Last updated: 2026-12-14 (Milestone 1 in progress: S1 and S2 completed; `main` a
   `cdf2a53d39b4c1835c112486ef103070b8ed9179` (merged 2026-12-12T23:28:03Z UTC). PR #2 (docs) was squash-merged as
   `f3d78c8`. The feature branches have not been deleted.
 - **Milestone 1 (backend foundation and database): IN PROGRESS** on branch `feat/milestone-1-backend-foundation`
-  (draft PR #3, not merged). S1 and S2 are completed; S3 is not started. See "Milestone 1" below.
+  (draft PR #3, not merged). S1 and S2 are completed; S3 is applied to Supabase Development and verified locally
+  (hosted Preview verification by the owner pending). See "Milestone 1" below.
 - Production: both Vercel Production deployments were verified manually by the owner against the agreed
   acceptance criteria (passed). Production has no database; `/api/v1/health/db` is intentionally disabled there
   (503 `disabled`) and Production must never connect to Supabase Development.
@@ -97,13 +98,53 @@ Stages are approved one at a time by the owner.
 | --- | --- | --- |
 | S1 | Prisma tooling and strict-TLS migration connection (no models) | Completed (commit `81ce67c`) |
 | S2 | `DatabaseService` on PrismaClient + `PrismaPg`, Preview deployment #1 | **Completed** (commit `9928b56`) |
-| S3 | `workflow_component_definitions` model and migration (approval gate A) | Not started; plan awaiting approval |
+| S3 | `workflow_component_definitions` model, migration, and `_prisma_migrations` hardening (approval gate A) | Migrations applied to Supabase Development and verified by the agent; hosted Preview check pending (owner) |
 | S4 | Immutable seed (approval gate B) | Not started |
 | S5 | Validation, exception filter, Swagger, Preview #2 | Not started |
 | S6 | Database integration tests (needs an approved isolation strategy first) | Not started |
 | S7 | README, `.env.example`, decisions, ERD, final Preview | Not started |
 
-### S2: checks performed by the agent (local, automated)
+### S3: migrations applied to Supabase Development (executed and verified by the agent)
+
+Design and security rationale: [DECISIONS.md](./DECISIONS.md) D-008. Applied only to Supabase Development; the
+target was positively identified by the project reference embedded in both connection usernames (masked in
+reports, never recorded here), session pooler port 5432 (`DIRECT_URL`) and transaction pooler port 6543
+(`DATABASE_URL`) on the same pooler host, strict TLS (TLS 1.3, certificate authorized), PostgreSQL 17.12.
+
+| Migration | `migration.sql` sha256 (first 16 hex) | Result |
+| --- | --- | --- |
+| `20261214163500_create_workflow_component_definitions` | `b3e12ccc31366a27` | Applied once; unchanged afterwards |
+| `20261215164500_secure_prisma_migrations_table` | `149d9e7fd8d6812e` | Applied once with `prisma migrate deploy` (exit 0) |
+
+- Both history rows are finished, not rolled back, one applied step each, and checksums equal the file hashes.
+  `prisma migrate status`: up to date. `prisma migrate diff --from-config-datasource --to-schema --exit-code`: exit 0.
+- `_prisma_migrations`: RLS on, FORCE off, 0 policies, ACL reduced to the owner (`postgres`), 0 column ACLs; no
+  privileges for `PUBLIC`, `anon`, `authenticated`, or `service_role`, including through role membership.
+  `supabase_admin`, `supabase_etl_admin`, and `supabase_read_only_user` still have access (not in the ACL; Supabase
+  system roles via superuser or `pg_*` memberships). The Prisma Migrate connection kept working.
+- `workflow_component_definitions`: columns, 4 constraints, 3 indexes, trigger, function, ACL, RLS, and row count
+  (0) identical before and after the second migration. `anon` and `authenticated` have no access; `service_role`
+  keeps full privileges (accepted, OQ-015).
+- Runtime: `DatabaseService.ping()` and a Prisma `count()` succeed through the transaction pooler with strict TLS.
+  No test rows were written to the shared database; no seed data exists.
+- Local checks after the final files: oxlint, `prisma validate`, `build` exit 0; 43 unit tests and 8 e2e tests pass.
+
+### S3: isolated tests and limitations (not Supabase)
+
+- Real Prisma CLI 7.10.1 lifecycle (`migrate deploy`, `status`, `diff`) ran on a disposable local PostgreSQL 19.0
+  beta (Supabase is 17.12) with Supabase-like roles and default ACLs: reproduction of the Development state,
+  fresh database, non-BYPASSRLS owner, and shadow-database workflow. The unconditional hardening SQL failed the
+  shadow workflow (P3006); the conditional version passed everything.
+- Failure test: with `service_role` missing, the second migration rolled back entirely, yet Prisma left an
+  unfinished history row (bookkeeping is outside the explicit SQL transaction). `migrate resolve` was not run.
+- Limitations: PostgreSQL version and role setup are simulations; no Data API (PostgREST) was involved; a cluster
+  without any Supabase roles was not tested (the first migration is known to fail on the missing `anon`).
+- Not tested against a real Prisma shadow database on Supabase (`migrate dev` was never run there).
+
+### S3: hosted Preview verification
+
+- Pending: the owner must run the hosted smoke tests (Preview deployments for the pushed commit). The agent cannot
+  run them (Deployment Protection, OQ-005).
 
 - API: oxlint, `tsc --noEmit`, `prisma validate`, `prisma generate`, and `build` exit 0; 43 unit tests and 8 e2e
   tests pass (previously 27 and 5).
@@ -156,8 +197,9 @@ Stages are approved one at a time by the owner.
 ## Database and migrations
 
 - Supabase Development project: `graduation-platform-dev` (connectivity verified with `SELECT 1` only).
-- Prisma 7.10.1 is configured (`apps/api/prisma/schema.prisma` has no models). No migrations or seed data exist and
-  none were run; no tables were created in Supabase Development.
+- Prisma 7.10.1 is configured; `apps/api/prisma/schema.prisma` has one model, `WorkflowComponentDefinition`.
+  Two migrations are applied to Supabase Development (see "S3: migrations applied"). No seed data exists; the
+  table is empty. Production has no database and no migrations were run there.
 
 ## Blockers and open items
 
