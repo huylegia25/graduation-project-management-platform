@@ -1,6 +1,6 @@
 ﻿# Project Status
 
-Last updated: 2026-12-19 (Milestone 1 implementation S1-S7 completed and Preview-verified; merge and Production verification pending; `main` at `f3d78c8`)
+Last updated: 2026-12-19 (Milestone 1 COMPLETED: PR #3 squash-merged as `a0e51f8`; Production manually verified by the owner; Milestone 2 NOT STARTED)
 
 ## Summary
 
@@ -8,8 +8,10 @@ Last updated: 2026-12-19 (Milestone 1 implementation S1-S7 completed and Preview
 - PR #1 (branch `feat/milestone-0-health-check`, 9 commits) was squash-merged into `main` as commit
   `cdf2a53d39b4c1835c112486ef103070b8ed9179` (merged 2026-12-12T23:28:03Z UTC). PR #2 (docs) was squash-merged as
   `f3d78c8`. The feature branches have not been deleted.
-- **Milestone 1 (backend foundation and database): IN PROGRESS** on branch `feat/milestone-1-backend-foundation`
-  (draft PR #3, not merged; Production unverified until the approved merge). S1-S7 are completed (hosted Preview verified by the owner). See "Milestone 1" below.
+- **Milestone 1 (backend foundation and database): COMPLETED.** PR #3 (branch `feat/milestone-1-backend-foundation`)
+  was squash-merged into `main` as `a0e51f8`; S1-S7 are completed, Preview-verified and Production-verified by the
+  owner. The feature branch has not been deleted. See "Milestone 1" below.
+- **Milestone 2 (authentication and tenant authorization): NOT STARTED.**
 - Production: both Vercel Production deployments were verified manually by the owner against the agreed
   acceptance criteria (passed). Production has no database; `/api/v1/health/db` is intentionally disabled there
   (503 `disabled`) and Production must never connect to Supabase Development.
@@ -87,7 +89,7 @@ the owner; later commits are docs only). Earlier rounds covered `1816dfb`:
 - Vercel environment variables were configured by the owner and have not been inspected by the agent.
 - Production has no database yet; `/health/db` is disabled there by design.
 
-## Milestone 1 (in progress)
+## Milestone 1 (completed)
 
 Approved scope: Prisma 7.10.1, lazy `DatabaseService`, only the `workflow_component_definitions` table, immutable
 seed, global validation and error handling, Swagger (disabled in Production), RLS without client policies.
@@ -264,8 +266,32 @@ reports, never recorded here), session pooler port 5432 (`DIRECT_URL`) and trans
 
 ### Milestone 1 status
 
-Implementation S1-S7 complete and Preview-verified. **Milestone 1 is NOT fully completed**: the squash merge of
-draft PR #3 and the Production verification are pending. Production is unverified for Milestone 1 until then.
+**Milestone 1: COMPLETED.** All stages S1-S7 are completed. PR #3 was squash-merged into `main` as `a0e51f8`
+(base `f3d78c8`). Both final Preview deployments and both Production deployments (built from `a0e51f8`) are Ready.
+
+Tests run by the agent (local, before merge): 95 unit, 23 e2e and 27 database integration tests passed (the
+database tests in three consecutive runs); API lint, build, `prisma validate`, and web lint/build passed.
+`npm audit` findings match the documented OQ-014 baseline.
+
+Manual hosted verification performed by the owner (not by the agent):
+- Preview for S1-S7 (last: `3f73b18`).
+- Production smoke tests on `a0e51f8`: `GET /` 200 Hello World; `/api/v1/health` 200 `ok` with `no-store`;
+  `/api/v1/health/db` 503 `{"status":"disabled"}` with `no-store`; `/api/v1/docs`, `/api/v1/docs-json` and
+  `/api/v1/docs/swagger-ui.css` 404; unknown route returns the standardized JSON 404 without the query string or
+  submitted value; CORS gives no `Access-Control-Allow-Origin` for `https://example.com` and the correct header for
+  the exact Production frontend origin; the Production frontend shows Frontend Running, API Reachable and
+  Database Check disabled, and uses the correct Production API URL.
+
+Database state: two migrations and four predefined workflow component definitions were applied and verified on
+Supabase Development only. Production remains intentionally without a configured database; no migration or seed
+was run against it (OQ-003).
+
+Remaining limitations (unchanged, open): OQ-014 (npm audit findings; the `effect` advisory and the contents of the
+actual Vercel Function bundle must be re-reviewed before business functionality is introduced), OQ-005, OQ-020,
+and the embedded-postgres limitations (pinned beta devDependency; verified on Windows and Node.js 24 only; does
+not replace Supabase TLS and pooler verification).
+
+Milestone 2 is the next milestone and has NOT STARTED.
 
 ### Pre-merge review of PR #3 (agent, against `main` `f3d78c8`)
 
@@ -278,7 +304,7 @@ draft PR #3 and the Production verification are pending. Production is unverifie
   excludes tests. `main.ts` keeps `void bootstrap()` and ESM.
 - Production: no `DATABASE_URL`; `/health/db` is `disabled`; the seed CLI refuses Vercel/production and has no
   loopback exception; Swagger gating fails closed (simulated Production locally: docs, docs-json and asset 404).
-- The PR description is stale (it still describes S1-S2); update it before Ready or use a new squash message.
+- The PR description was stale (it described S1-S2); the squash commit message was used for the final history.
 - OQ-014 audit detail. `npm audit`: 10 findings. `npm audit --omit=dev`: 3 high (`prisma` -> `@prisma/config` ->
   `effect@3.20.0`, GHSA-7589-6fvf-x4pw). `prisma` is a devDependency, but npm also installs it as the optional peer
   of `@prisma/client`, so it appears in the production tree; therefore "only devDependencies" is not a sufficient
@@ -297,12 +323,13 @@ draft PR #3 and the Production verification are pending. Production is unverifie
 | OQ-020 Swagger protection on Preview | Accepted follow-up | Swagger is disabled in Production |
 | OQ-001, OQ-004, OQ-010..OQ-013, OQ-016..OQ-019 | Accepted follow-up | Concern later milestones or Preview behavior |
 
-### Milestone 1 acceptance checklist (before merging draft PR #3)
+### Milestone 1 acceptance checklist (completed)
 
 - [x] S1-S7 completed and owner-verified on Preview (S1 `81ce67c`, S2 `9928b56`, S3 `39fbd07`, S4 `3f2e76f`,
   S5 `da15f7d`/`eb201a9`, S6 `076fc8d`, S7 `3f73b18`).
-- [ ] Owner decision: mark PR #3 Ready and squash merge (not authorized yet).
-- [ ] Owner confirms Production settings (below) and the post-merge checklist is run.
+- [x] Owner marked PR #3 Ready and squash-merged it as `a0e51f8`.
+- [x] Owner confirmed Production settings (below) and ran the post-merge checklist; all items passed (see
+  "Milestone 1 status"). Items 9-10 are owner confirmations of environment settings.
 
 ### Production settings the owner must confirm before merging (values must not be shared)
 
@@ -349,8 +376,8 @@ draft PR #3 and the Production verification are pending. Production is unverifie
 
 - Supabase Development project: `graduation-platform-dev` (connectivity verified with `SELECT 1` only).
 - Prisma 7.10.1 is configured; `apps/api/prisma/schema.prisma` has one model, `WorkflowComponentDefinition`.
-  Two migrations are applied to Supabase Development (see "S3: migrations applied"). No seed data exists; the
-  table is empty. Production has no database and no migrations were run there.
+  Two migrations are applied to Supabase Development (see "S3: migrations applied") and four predefined component
+  definitions are seeded there. Production has no database and no migrations or seeds were run there.
 
 ## Blockers and open items
 
