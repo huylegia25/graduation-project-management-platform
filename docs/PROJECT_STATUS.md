@@ -1,6 +1,6 @@
 ﻿# Project Status
 
-Last updated: 2026-12-19 (Milestone 1 in progress: S1-S5 completed; `main` at `f3d78c8`)
+Last updated: 2026-12-19 (Milestone 1 in progress: S1-S6 completed; `main` at `f3d78c8`)
 
 ## Summary
 
@@ -9,7 +9,7 @@ Last updated: 2026-12-19 (Milestone 1 in progress: S1-S5 completed; `main` at `f
   `cdf2a53d39b4c1835c112486ef103070b8ed9179` (merged 2026-12-12T23:28:03Z UTC). PR #2 (docs) was squash-merged as
   `f3d78c8`. The feature branches have not been deleted.
 - **Milestone 1 (backend foundation and database): IN PROGRESS** on branch `feat/milestone-1-backend-foundation`
-  (draft PR #3, not merged).     S1-S5 are completed (hosted Preview verified by the owner). See "Milestone 1" below.
+  (draft PR #3, not merged).     S1-S6 are completed (hosted Preview verified by the owner). See "Milestone 1" below.
 - Production: both Vercel Production deployments were verified manually by the owner against the agreed
   acceptance criteria (passed). Production has no database; `/api/v1/health/db` is intentionally disabled there
   (503 `disabled`) and Production must never connect to Supabase Development.
@@ -100,8 +100,8 @@ Stages are approved one at a time by the owner.
 | S3 | `workflow_component_definitions` model, migration, and `_prisma_migrations` hardening (approval gate A) | **Completed** (commit `39fbd07`; migrations applied to Supabase Development; hosted Preview verified by the owner) |
 | S4 | Immutable seed (approval gate B) | **COMPLETED** (commit `3f2e76f`; hosted Preview verified by the owner) |
 | S5 | Validation, exception filter, Swagger, Preview #2 | **COMPLETED** (implementation `da15f7d`; asset fix `eb201a9`; hosted Preview verified by the owner) |
-| S6 | Database integration tests (embedded PostgreSQL, D-012) | Implemented locally; hosted regression verification pending |
-| S7 | README, `.env.example`, decisions, ERD, final Preview | Not started |
+| S6 | Database integration tests (embedded PostgreSQL, D-012) | **COMPLETED** (commit `076fc8d`; hosted Preview regression verified by the owner) |
+| S7 | README, `.env.example`, decisions, ERD, final Preview | Documentation implemented; hosted verification pending |
 
 ### S3: migrations applied to Supabase Development (executed and verified by the agent)
 
@@ -235,7 +235,41 @@ reports, never recorded here), session pooler port 5432 (`DIRECT_URL`) and trans
 - Also pass: lint, 95 unit tests, 23 e2e tests, build (no test code or embedded binaries in `dist`),
   `prisma validate`. `npm audit`: 10 findings, identical to the baseline.
 - No change to the schema, migrations, seed data or Production configuration. Seed adapter extracted unchanged.
-- Remaining: hosted Preview regression check by the owner (no runtime behavior change expected).
+- Hosted regression (owner, Preview, `076fc8d`): root 200; health and health/db 200 with `no-store`; Swagger UI and
+  all assets 200; `docs-json` valid; standardized 404 without query string or submitted value; CORS allows only the
+  Web Preview origin; Web shows Frontend Running, API Reachable, Database Connected. **S6 COMPLETED.**
+- Focused review of the `seed/run.ts` -> `seed/prisma-seed-database.ts` extraction: the adapter body (read-only
+  `SET TRANSACTION READ ONLY`, `pg_advisory_xact_lock` with the `::text` cast, `findByKey` select, `create` mapping,
+  `maxWait` 10 s / `timeout` 30 s) is moved verbatim; `run.ts` keeps the same guards, PrismaPg/SSL setup and
+  error handling. No behavior change found.
+- Audit comparison: the earlier baseline exists only as prose/tables in `DEPENDENCY_AUDIT.md`, not as machine-readable
+  JSON. The current `npm audit --json` lists the same 10 packages (`@nestjs/cli`, `@nestjs/mau`, `@prisma/config`,
+  `effect`, `external-editor`, `inquirer`, `minimatch`, `prisma`, `tmp`, `undici`), the documented advisories
+  (GHSA-7589-6fvf-x4pw, GHSA-3924-r96c-gp9w, GHSA-52f5-9888-hmc6, GHSA-ph9p-34f9-6g65, 21 `undici` advisories) and
+  the same severities; `embedded-postgres` adds none. This is a comparison against the documented baseline only.
+- Known limitations: `embedded-postgres` is a pinned beta devDependency; Windows + Node.js 24 verified, Linux and
+  macOS not verified; embedded tests do not replace Supabase TLS/pooler verification; audit findings stay in OQ-014.
+
+### S7: Documentation and final Milestone 1 preparation (documentation only)
+
+- Updated: root README (environment variables, quality checks, Swagger, migrations and seed, Vercel Preview aliases,
+  Deployment Protection, Production without a database), `apps/api/.env.example` comments, API README pointer,
+  new [database/ERD.md](./database/ERD.md) (actual `workflow_component_definitions` schema and `_prisma_migrations`
+  only), D-012 closure. No schema, migration, seed, dependency or runtime source change.
+- Production-runtime dependency exposure for OQ-014: every package with an `npm audit` finding is reachable only
+  through `devDependencies` (`prisma`, `@nestjs/cli`, `@nestjs/mau`); none of `dependencies` is flagged. What the
+  Vercel function bundle contains remains unconfirmed (existing OQ-014 item). Nothing was upgraded or resolved.
+- Pending: hosted Preview verification of the S7 commit by the owner.
+
+### Milestone 1 acceptance checklist (before merging draft PR #3)
+
+- [x] S1-S6 completed and owner-verified on Preview (S1 `81ce67c`, S2 `9928b56`, S3 `39fbd07`, S4 `3f2e76f`,
+  S5 `da15f7d`/`eb201a9`, S6 `076fc8d`).
+- [ ] S7 hosted verification (owner) and Milestone 1 sign-off.
+- [ ] Owner decision: mark PR #3 Ready and squash merge (not authorized yet).
+- [ ] After merge: Production smoke test (root, health, `health/db` = 503 `disabled`, Swagger 404, CORS); Production
+  has no `DATABASE_URL` (OQ-003) and no migration or seed is run against Production.
+- Open and unchanged: OQ-001, OQ-003, OQ-004, OQ-005, OQ-010, OQ-011..OQ-014, OQ-016..OQ-020.
 
 ### Preview environment variable issue (resolved by the owner, no code change)
 

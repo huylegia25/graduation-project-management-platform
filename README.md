@@ -10,7 +10,7 @@ Project instructions for AI agents live in [AGENTS.md](./AGENTS.md); current pro
 |---|---|
 | `apps/web` | React + TypeScript + Vite frontend |
 | `apps/api` | NestJS 12 REST API (ESM, Vitest, Oxlint) |
-| `docs/` | Decisions, open questions, and project status |
+| `docs/` | Decisions, open questions, project status, dependency audit, [database ERD](./docs/database/ERD.md) |
 
 ## Prerequisites
 
@@ -24,12 +24,17 @@ Never commit secrets and never put secrets in `VITE_` variables.
 
 | Variable | App | Type | Purpose |
 |---|---|---|---|
-| `DATABASE_URL` | api | Secret | Runtime PostgreSQL connection (Supabase transaction pooler, port 6543) |
-| `DIRECT_URL` | api | Secret | Migration connection (not used in Milestone 0) |
+| `DATABASE_URL` | api | Secret | Runtime PostgreSQL connection (Supabase transaction pooler, port 6543). Optional: without it the API still starts and `/api/v1/health/db` reports `not_configured`. |
+| `DIRECT_URL` | api | Secret | Migration and seed connection (Supabase session pooler or direct, port 5432). Used only by Prisma CLI and the seed CLI; not needed by the hosted runtime. |
 | `FRONTEND_URL` | api | Config | Comma-separated list of allowed browser origins (bare origins only: no wildcards, credentials, path, query, or fragment) |
 | `DATABASE_SSL_CA` | api | Config (optional) | PEM CA that overrides the embedded Supabase Root 2021 CA for database TLS verification |
 | `PORT` | api | Config | Local listening port (default 3000) |
+| `SWAGGER_ENABLED` | api | Config (optional) | `true` enables Swagger locally regardless of `NODE_ENV`; ignored on Vercel |
+| `SEED_EXPECTED_PROJECT_REF` | api | Config (per command) | 20-character Supabase Development project reference required by the seed CLI; pass it in the command environment, do not store it in `.env` |
 | `VITE_API_BASE_URL` | web | Public config | API base URL for the matching environment |
+
+Development and Preview use Supabase Development; Production has **no** database configured in Milestone 1
+(OQ-003) and must never receive Development credentials.
 
 ## Local development
 
@@ -57,14 +62,46 @@ npm run dev
 
 ```bash
 cd apps/api && npm run lint && npm test && npm run test:e2e && npm run build
+cd apps/api && npm run prisma:validate
 # Database integration tests: starts a disposable embedded PostgreSQL (no Docker, no Supabase); see D-012
 cd apps/api && npm run test:db
 cd apps/web && npm run lint && npm run build
 ```
 
-## Database migrations
+- `npm test` (unit, `*.spec.ts`), `npm run test:e2e` (`*.e2e-spec.ts`) and `npm run test:db` (`test/db/*.db-spec.ts`)
+  are independent suites. `test:db` is never part of the build or the Vercel deployment.
+- `test:db` uses the pinned devDependency `embedded-postgres@17.12.0-beta.19` (PostgreSQL 17.12). It needs no
+  Docker and never connects to Supabase: it starts its own server on a random loopback port in a temp directory
+  and removes it afterwards. Verified on Windows with Node.js 24; Linux and macOS are not verified. It does not
+  replace the Supabase TLS and pooler checks, which remain hosted/manual (D-012).
 
-No migrations exist yet. Prisma and the schema are introduced in Milestone 1.
+## API documentation (Swagger)
+
+Swagger UI is at `/api/v1/docs` and the OpenAPI JSON at `/api/v1/docs-json`. They are available only in
+Development and Preview: locally when `NODE_ENV` is `development` or `test` or `SWAGGER_ENABLED=true`; on
+Vercel only when `VERCEL_ENV` is `preview` or `development`. They are disabled when `VERCEL_ENV=production` and in
+any unknown environment (D-010, D-011).
+
+## Database migrations and seed
+
+Prisma 7 is pinned (`prisma.config.ts` reads `DIRECT_URL`, with strict TLS for non-loopback hosts). The
+schema history is in `apps/api/prisma/migrations` (two migrations). Migrations and seeds are **never run
+automatically** (not by the build, a deployment, or the application) and require explicit owner approval.
+
+```bash
+cd apps/api
+npm run prisma:validate
+npm run prisma:migrate:status                 # read-only
+npm exec --no -- prisma migrate deploy        # applies pending migrations; Supabase Development only, after approval
+npm run build                                 # the seed CLI runs from dist
+SEED_EXPECTED_PROJECT_REF=<dev-project-ref> npm run db:seed:dry-run
+SEED_EXPECTED_PROJECT_REF=<dev-project-ref> npm run db:seed:apply   # one-time, after approval
+```
+
+The seed CLI refuses to run when `NODE_ENV=production`, on Vercel, when `SEED_EXPECTED_PROJECT_REF` is missing,
+or when `DIRECT_URL` and `DATABASE_URL` do not both target that project, and it has no loopback exception. It is
+idempotent, never updates or deletes rows, and aborts on any conflict. Details: D-007 to D-009, D-012 and
+[docs/database/ERD.md](./docs/database/ERD.md).
 
 ## Deployment (Vercel)
 
@@ -73,6 +110,11 @@ Preview deployments are created for feature branches; `main` is Production.
 
 - **Preview API** needs `DATABASE_URL` (Supabase Development) and `FRONTEND_URL` (the matching frontend Preview origin).
 - **Preview web** needs `VITE_API_BASE_URL` pointing to the matching API Preview, not Production.
-- **Production** must not use Supabase Development credentials.
+- Preview aliases are branch-specific (OQ-004): for each new branch update `FRONTEND_URL` (API, Preview) and
+  `VITE_API_BASE_URL` (Web, Preview) and redeploy, because both are read at build or start time.
+- Preview URLs sit behind Vercel Deployment Protection, so scripted requests without a bypass receive a Vercel
+  authentication page (OQ-005); verify Previews in a signed-in browser.
+- **Production** must not use Supabase Development credentials. In Milestone 1 it has no `DATABASE_URL`: the API
+  starts normally, `GET /api/v1/health/db` returns `503 {"status":"disabled"}`, and Swagger is off (OQ-003).
 - `apps/api/src/main.ts` must keep `void bootstrap()` (no top-level `await`).
 - Migrations are never run automatically on deployment.
