@@ -1,0 +1,2 @@
+# Applied migrations are checksummed by Prisma; never let line-ending conversion change their bytes.
+* text eol=lf

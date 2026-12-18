@@ -23,6 +23,10 @@
 
 ## Description
 
+This is the NestJS API of the Graduation Project Management Platform. Setup, environment variables, testing,
+migrations and the seed are documented in the [root README](../../README.md); this file keeps the generic Nest
+starter notes below.
+
 [Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
 
 ## Project setup

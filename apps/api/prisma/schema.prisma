@@ -1,0 +1,37 @@
+// Milestone 1 / S3: Prisma infrastructure plus the workflow component catalog table.
+// Other models are added in later milestones.
+// The connection URL is not part of the schema; prisma.config.ts supplies it
+// to the CLI and the runtime passes a driver adapter to PrismaClient.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// Platform-level catalog of predefined workflow components (AGENTS.md section 5).
+// Rows are versioned and never edited in place: key, version, and settings_schema
+// are protected by a database trigger. `isActive` means "eligible for selection in
+// NEW workflow configurations"; inactive versions stay valid for existing
+// configurations and project snapshots.
+//
+// The CHECK constraints, the partial unique index (one active version per key), the
+// immutability trigger, row level security, and the privilege restrictions live only
+// in the migration SQL because this Prisma schema cannot express them.
+model WorkflowComponentDefinition {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  key            String   @db.VarChar(64)
+  version        Int
+  displayName    String   @map("display_name") @db.VarChar(128)
+  description    String?
+  settingsSchema Json     @map("settings_schema") @db.JsonB
+  isActive       Boolean  @default(false) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([key, version], map: "workflow_component_definitions_key_version_key")
+  @@map("workflow_component_definitions")
+}

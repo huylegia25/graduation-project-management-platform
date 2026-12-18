@@ -19,13 +19,19 @@ export class DatabaseNotConfiguredError extends DatabaseConfigurationError {
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 
 // pg-connection-string replaces the whole `ssl` option when any of these are
-// present, which could silently weaken verification.
+// present, which could silently weaken verification. The Prisma-specific
+// parameters (sslaccept, sslidentity, sslpassword) are removed as well because
+// the Prisma CLI URL is built from the same sanitised string.
 const SSL_QUERY_PARAMS = new Set([
+  'ssl',
   'sslmode',
   'sslcert',
   'sslkey',
   'sslrootcert',
   'sslnegotiation',
+  'sslaccept',
+  'sslidentity',
+  'sslpassword',
   'uselibpqcompat',
 ]);
 
@@ -46,7 +52,7 @@ export function stripSslParams(connectionString: string): string {
   return kept.length > 0 ? `${base}?${kept.join('&')}` : base;
 }
 
-function isLocalHost(connectionString: string): boolean {
+export function isLocalHost(connectionString: string): boolean {
   try {
     return LOCAL_HOSTS.has(new URL(connectionString).hostname.toLowerCase());
   } catch {
@@ -55,7 +61,7 @@ function isLocalHost(connectionString: string): boolean {
   }
 }
 
-function resolveCa(override: string | undefined): string {
+export function resolveCa(override: string | undefined): string {
   const value = override?.trim();
   if (!value) {
     return SUPABASE_ROOT_CA_2021;

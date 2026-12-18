@@ -1,5 +1,8 @@
 import { Logger, type INestApplication } from '@nestjs/common';
+import { AllExceptionsFilter } from './common/all-exceptions.filter.js';
+import { createValidationPipe } from './common/validation.js';
 import { parseAllowedOrigins } from './config/allowed-origins.js';
+import { setupSwagger } from './config/swagger.js';
 
 export const API_PREFIX = 'api/v1';
 
@@ -22,4 +25,10 @@ export function configureApp(app: INestApplication): void {
     allowedHeaders: ['Content-Type', 'Authorization'],
     maxAge: 600,
   });
+
+  app.useGlobalPipes(createValidationPipe());
+  app.useGlobalFilters(new AllExceptionsFilter());
+
+  // After the prefix is set, so the docs are served under it.
+  setupSwagger(app);
 }

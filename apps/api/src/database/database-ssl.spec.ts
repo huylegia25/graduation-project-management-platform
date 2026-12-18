@@ -55,6 +55,14 @@ describe('resolveSsl', () => {
 });
 
 describe('stripSslParams', () => {
+  it('removes every SSL-related parameter, including Prisma and pg ones', () => {
+    expect(
+      stripSslParams(
+        'postgresql://u:p@h/db?ssl=0&sslaccept=accept_invalid_certs&sslidentity=a&sslpassword=b&sslmode=disable&x=1',
+      ),
+    ).toBe('postgresql://u:p@h/db?x=1');
+  });
+
   it('removes SSL parameters and keeps the rest of the string intact', () => {
     expect(
       stripSslParams(

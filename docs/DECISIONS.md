@@ -1,4 +1,4 @@
-# Architecture and Project Decisions
+﻿# Architecture and Project Decisions
 
 ## D-001: Linting tooling (approved)
 
@@ -23,7 +23,7 @@
   The root is a private Supabase CA that Node does not trust by default, which caused
   `SELF_SIGNED_CERT_IN_CHAIN`. Supabase documents `verify-full` with the CA downloaded from
   Dashboard > Database Settings > SSL Configuration; node-postgres takes it through `ssl.ca`.
-- The Supabase Root 2021 CA (public, not a secret; SHA-256 `80:70:25:AD:…:E6:CA:FA`, valid until
+- The Supabase Root 2021 CA (public, not a secret; SHA-256 `80:70:25:AD:â€¦:E6:CA:FA`, valid until
   2031-04-26) is embedded in `src/database/supabase-ca.ts`. Its fingerprint was matched against both
   the official Supabase download and the root presented by the pooler. Embedding avoids depending on
   file tracing in the Vercel serverless bundle.
@@ -59,3 +59,82 @@
 
 - `AGENTS.md`, `docs/`, and `infra/` are no longer git-ignored. `infra/compose.yaml` is empty and not
   committed (Docker PostgreSQL is optional and out of scope for Milestone 0).
+
+## D-007: Prisma and the runtime database layer (Milestone 1, S1 and S2; supersedes D-002's `pg` pool)
+
+- Prisma `7.10.1` (`prisma`, `@prisma/client`, `@prisma/adapter-pg`) is pinned to exact matching versions. npm's
+  `latest` for `prisma` is an 8.0 release candidate and is not used. Always run Prisma through npm scripts, never
+  `npx prisma`, which could resolve to another major version.
+- `DatabaseService` creates one `PrismaClient` + `PrismaPg` lazily per application instance; nothing connects at
+  startup and the app boots without `DATABASE_URL`. Pool limits and timeouts from D-002 are unchanged; the health
+  check runs `$queryRaw`. The generated client lives in `src/generated/prisma` (git-ignored, produced by
+  `prisma generate` during `build`, `lint`, and tests).
+- Runtime uses `DATABASE_URL` (transaction pooler). Prisma CLI uses `DIRECT_URL` (session pooler) through
+  `prisma.config.ts`; the CLI never runs automatically on build, deploy, or startup.
+- TLS (extends D-003): the runtime keeps `rejectUnauthorized: true` with the Supabase Root 2021 CA. For the CLI the
+  schema engine uses native TLS, so `buildMigrationUrl` writes the CA to a private per-process temp file and appends
+  `sslmode=require&sslaccept=strict&sslcert=<file>`; the file content is verified and removed on exit. All
+  SSL-related query parameters (now including `ssl`, `sslaccept`, `sslidentity`, `sslpassword`) are stripped from
+  incoming URLs so none can weaken verification.
+- Verified strict CLI TLS against Supabase Development (`migrate status`); a wrong CA and a hostname mismatch are
+  rejected. CRUD and interactive transactions through the transaction pooler are not yet verified.
+
+## D-008: `workflow_component_definitions` schema and migration security (Milestone 1, S3)
+
+- Table `public.workflow_component_definitions` (Prisma model `WorkflowComponentDefinition`) is versioned per key:
+  `UNIQUE (key, version)`, `CHECK (version >= 1)`, uppercase key format, `settings_schema` must be a JSON object,
+  and a partial unique index allows at most one active version per key. `is_active` defaults to `false`; a version
+  switch must deactivate the old version before activating the new one inside one transaction.
+- A trigger blocks value changes to `id`, `key`, `version`, `settings_schema`, and `created_at` (`IS DISTINCT FROM`).
+  Its function is schema-qualified, uses `SET search_path = pg_catalog, pg_temp`, and is not `SECURITY DEFINER`.
+  DELETE is intentionally not blocked. `updated_at` is Prisma-managed (`@updatedAt`); raw SQL must set it itself.
+- RLS is enabled with no policies and without FORCE. `anon` and `authenticated` are revoked on this table only.
+  The `REVOKE` fails loudly if a role is missing. `service_role` retains full privileges through Supabase default
+  ACLs (accepted; see OQ-015, resolved: the Data API is disabled on Supabase Development). No schema-wide or default privileges were changed.
+- Second migration `20261215164500_secure_prisma_migrations_table` enables RLS on `public._prisma_migrations` and
+  revokes all privileges from `PUBLIC`, `anon`, `authenticated`, and `service_role`; the owner keeps access (no
+  FORCE). It is wrapped in a `to_regclass` check because Prisma creates `_prisma_migrations` in real databases but
+  not in the shadow database: the unconditional version failed `migrate diff --from-migrations` with P3006.
+- Both migrations use an explicit `BEGIN`/`COMMIT` (Prisma does not wrap PostgreSQL migrations). Prisma's own
+  history bookkeeping lies outside that transaction: in an isolated failure test (missing `service_role`) the SQL
+  rolled back completely, but `_prisma_migrations` kept an unfinished row and `migrate status` demanded
+  `migrate resolve`. The Prisma error text was `current transaction is aborted`, hiding the root cause.
+- Replaying these migrations on a non-Supabase PostgreSQL requires the roles `anon`, `authenticated`, and
+  `service_role` to exist first (cluster-level roles; they also exist for shadow databases on the same cluster).
+- Applied migrations are never edited (checksums are recorded in `_prisma_migrations`); fixes ship as new migrations.
+  `apps/api/prisma/migrations/.gitattributes` pins LF line endings so `core.autocrlf` cannot alter the checksummed bytes.
+
+## D-009: Immutable workflow component catalog seed (Milestone 1, S4)
+
+- Seed data (version 1, `is_active = true` on creation) lives in `apps/api/src/database/seed/` (inside `src` so it compiles with `nest build`; no new dependency). `is_active` makes a definition selectable only; it enables nothing for any university.
+- Definitions: `TOPIC_REGISTRATION` (`lecturerApprovalRequired` default true, `requireLecturerPreference` default true), `PROGRESS_REPORTING` (`frequency` WEEKLY/BIWEEKLY default WEEKLY, `dueDayOfWeek` ISO 1-7 no default, `allowLateSubmission` default false), `FINAL_DOCUMENT_SUBMISSION` (`allowedFileTypes` from PDF/DOC/DOCX default [PDF, DOCX], `maxFileSizeMiB` 1-50 default 20, provisional), `PROJECT_COMPLETION` (student and supervisor confirmation default true, `requireEvaluationRecorded` default false). Schemas are JSON Schema 2020-12, `additionalProperties: false`, all properties required. No automatic approval or completion is implied by any setting.
+- Strategy: manual CLI (`npm run db:seed:dry-run` / `db:seed:apply` after `npm run build`), never run by build, deployment, or startup. One transaction on `DIRECT_URL` (session pooler, strict TLS) with an advisory lock; missing rows are created, identical rows are left unchanged (`is_active` ignored, never reactivated), any difference in display name, description, or settings schema aborts and rolls back everything. Never update, upsert, or delete; changes ship as a new version. Dry-run is the default, runs in a read-only transaction, and only `--apply` writes.
+- Fail-closed guards: `SEED_EXPECTED_PROJECT_REF` (passed in the command environment, never stored) must match both `DIRECT_URL` and `DATABASE_URL`; Supabase pooler host and port 5432 only; refuses `NODE_ENV=production` and any Vercel environment. There is no loopback exception. Output contains only masked identifiers, keys, versions, and outcomes.
+- Unit tests use a mock transaction: they verify the logic, transaction usage, and error propagation, not real database rollback. Real database behavior is verified at the apply gate and in S6.
+- Settings validation (library choice, for example Ajv) is deferred to Milestone 4 with its own dependency approval.
+- The advisory lock statement must cast its result (`pg_advisory_xact_lock(...)::text`): Prisma `queryRaw` fails with P2010 on the `void` result. The guard requires both `DIRECT_URL` (session pooler, 5432) and `DATABASE_URL` (transaction pooler, 6543) to match the expected project reference.
+
+## D-010: API foundation: Swagger, validation, error handling (Milestone 1, S5)
+
+- Dependencies: `@nestjs/swagger@12.1.3`, `class-validator@0.15.1`, `class-transformer@0.5.1` (exact versions; audit baseline unchanged).
+- Swagger at `/api/v1/docs` and `/api/v1/docs-json` with explicit decorators and bundled assets (no CDN, no compiler plugin). Gating fails closed: on Vercel only `VERCEL_ENV` preview/development enable it (`production` never); outside Vercel `NODE_ENV` development/test or `SWAGGER_ENABLED=true`. The first Preview (`da15f7d`) returned 404 for the static UI assets; fixed in D-011 and verified by the owner on Preview for `eb201a9`.
+- Validation: global pipe with whitelist, forbidNonWhitelisted, forbidUnknownValues, and no implicit conversion (use explicit `@Type`/`@Transform`). Responses list `{field, rules}` only, never submitted values.
+- Errors: global filter returns `{statusCode, error, message, path, timestamp}` with static client-safe messages by status (HttpException message strings are not trusted), pathname without query string, and a generic 500. No request ID and no new logging framework. Nest returns 404 (not 405) for unmatched methods.
+- Health 503 bodies and `no-store` are preserved by a controller-scoped filter that passes through only `HealthUnavailableException`.
+
+## D-011: Make Swagger UI assets traceable for the Vercel function (Milestone 1, S5)
+
+- `apps/api/src/config/swagger.ts` calls `resolveSwaggerUiAssets()` (literal `require.resolve` of the required `swagger-ui-dist` files) so Vercel's file tracing packages them. No CDN, no new dependency, no deployment architecture change; gating and `main.ts` are unchanged.
+- A `vercel.json` `functions["src/main.ts"].includeFiles` attempt (commit `9321f46`) was rejected by Vercel (`unused_function`: the pattern matches no function for the detected NestJS entry), so the API Preview deployment failed. It was removed.
+- Asset routes use the same Nest static middleware, so they stay unavailable wherever Swagger is disabled (verified locally with `VERCEL_ENV=production`).
+- The root cause is inferred, not observed in Vercel build output. The fallback below was not needed (assets verified on Preview). Fallback if assets regress: build-time copy into a traced location served via `customSwaggerUiPath` (requires approval).- Verification (owner, Preview, `eb201a9`): Swagger UI renders with endpoints and schemas, all five UI assets return 200, and `/api/v1/docs-json` is valid. Verified: the behavior on Preview. Inferred only: the Vercel file-tracing root cause.
+
+## D-012: Database integration tests on disposable embedded PostgreSQL (Milestone 1, S6)
+
+- Strategy: `npm run test:db` (`apps/api/vitest.config.db.ts`, specs `test/db/*.db-spec.ts`) starts its own PostgreSQL through the pinned devDependency `embedded-postgres@17.12.0-beta.19` (PostgreSQL 17.12, matching Supabase Development). It is independent of `npm test`, `npm run test:e2e` and the Vercel build; test code and binaries are outside `tsconfig.build.json` and not in `dist`.
+- Isolation: global setup creates a private temp directory (`gpmp-pgtest-*`), a dynamically allocated loopback port and harness-only roles, and shares the cluster info with the specs. Every connection and every Prisma CLI run passes `assertHarnessUrl()`: exact host `127.0.0.1`, exact cluster port, harness user, harness-created database name (`gpmp_test_<hex>`), no URL parameters; the server identity is confirmed once via `data_directory`. Connection variables (`DATABASE_URL`, `DIRECT_URL`, `PG*`, `SEED_*`) are removed from the test environment and from the Prisma subprocess; dotenv loading is pointed to a nonexistent file. Teardown stops the server and removes only its own temp directory (a fallback kills only the PID from its own `postmaster.pid`).
+- Supabase compatibility in the harness: roles `anon`, `authenticated`, `service_role` (BYPASSRLS) exist and default privileges grant new public tables to them, as on Supabase, so migration 2's REVOKE is meaningful. Tables are owned by an unprivileged owner role.
+- Coverage: unmodified replay of both migrations; schema, CHECK/unique/partial-unique constraints, indexes, the single immutability trigger (only the rules in migration 1), RLS (enabled, not forced, no policies) and ACL, including effective privileges under `SET ROLE`; migration 2 with and without `_prisma_migrations` (with permissive table, PUBLIC and column grants); a real `prisma migrate deploy`/`status` on a fresh database; the real seed core through `createPrismaSeedDatabase` (create, dry-run, idempotency with unchanged IDs/timestamps, inactive definition preserved, conflict rejected before writes, rollback after real writes via injected failure and via a DB constraint violation, concurrent runs on two connections synchronized through `pg_stat_activity`); `DatabaseService` lazy creation, reuse, pool size, destroy/reconnect; the real `assertSeedTarget` still refusing loopback.
+- Runtime-adjacent change: the inline Prisma adapter in `seed/run.ts` was moved unchanged to `seed/prisma-seed-database.ts` (`createPrismaSeedDatabase`) so tests exercise the real adapter. CLI guards are untouched.
+- Limitations: loopback connections are plain (the existing `resolveSsl` rule), so Supabase TLS, the pooler and the hosted environment remain hosted/manual checks. `embedded-postgres` is a beta build; its `@embedded-postgres/windows-x64` postinstall (`hydrate-symlinks.js`) is not run by npm here and the binaries work without it on Windows; Linux/macOS CI behavior is not verified. `npm audit` is unchanged at 10 findings (same packages, advisories and severities as the documented baseline; see PROJECT_STATUS.md), tracked in OQ-014.
+- Verification: implementation commit `076fc8d`; local results 95 unit, 23 e2e, 27 database integration tests (three consecutive runs), lint, build and `prisma validate` passed. Owner-verified hosted Preview regression on `076fc8d` passed (root, health, health/db with `no-store`, Swagger UI and assets, `docs-json`, standardized 404, CORS, Web status page). Embedded PostgreSQL coverage does not replace hosted Supabase TLS/pooler verification.

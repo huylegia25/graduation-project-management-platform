@@ -1,14 +1,15 @@
-# Project Status
+﻿# Project Status
 
-Last updated: 2026-12-13 (Milestone 0 closed; `main` at `cdf2a53`)
+Last updated: 2026-12-19 (Milestone 1 implementation S1-S7 completed and Preview-verified; merge and Production verification pending; `main` at `f3d78c8`)
 
 ## Summary
 
 - **Milestone 0: COMPLETED** (approved by the owner on 2026-12-13).
 - PR #1 (branch `feat/milestone-0-health-check`, 9 commits) was squash-merged into `main` as commit
-  `cdf2a53d39b4c1835c112486ef103070b8ed9179` (merged 2026-12-12T23:28:03Z UTC). The feature branch has not been
-  deleted.
-- **Next milestone: Milestone 1 (backend foundation and database), not started.**
+  `cdf2a53d39b4c1835c112486ef103070b8ed9179` (merged 2026-12-12T23:28:03Z UTC). PR #2 (docs) was squash-merged as
+  `f3d78c8`. The feature branches have not been deleted.
+- **Milestone 1 (backend foundation and database): IN PROGRESS** on branch `feat/milestone-1-backend-foundation`
+  (draft PR #3, not merged; Production unverified until the approved merge). S1-S7 are completed (hosted Preview verified by the owner). See "Milestone 1" below.
 - Production: both Vercel Production deployments were verified manually by the owner against the agreed
   acceptance criteria (passed). Production has no database; `/api/v1/health/db` is intentionally disabled there
   (503 `disabled`) and Production must never connect to Supabase Development.
@@ -86,6 +87,259 @@ the owner; later commits are docs only). Earlier rounds covered `1816dfb`:
 - Vercel environment variables were configured by the owner and have not been inspected by the agent.
 - Production has no database yet; `/health/db` is disabled there by design.
 
+## Milestone 1 (in progress)
+
+Approved scope: Prisma 7.10.1, lazy `DatabaseService`, only the `workflow_component_definitions` table, immutable
+seed, global validation and error handling, Swagger (disabled in Production), RLS without client policies.
+Stages are approved one at a time by the owner.
+
+| Stage | Content | Status |
+| --- | --- | --- |
+| S1 | Prisma tooling and strict-TLS migration connection (no models) | Completed (commit `81ce67c`) |
+| S2 | `DatabaseService` on PrismaClient + `PrismaPg`, Preview deployment #1 | **Completed** (commit `9928b56`) |
+| S3 | `workflow_component_definitions` model, migration, and `_prisma_migrations` hardening (approval gate A) | **Completed** (commit `39fbd07`; migrations applied to Supabase Development; hosted Preview verified by the owner) |
+| S4 | Immutable seed (approval gate B) | **COMPLETED** (commit `3f2e76f`; hosted Preview verified by the owner) |
+| S5 | Validation, exception filter, Swagger, Preview #2 | **COMPLETED** (implementation `da15f7d`; asset fix `eb201a9`; hosted Preview verified by the owner) |
+| S6 | Database integration tests (embedded PostgreSQL, D-012) | **COMPLETED** (commit `076fc8d`; hosted Preview regression verified by the owner) |
+| S7 | README, `.env.example`, decisions, ERD, final Preview | **COMPLETED** (commit `3f73b18`; hosted Preview verified by the owner) |
+
+### S3: migrations applied to Supabase Development (executed and verified by the agent)
+
+Design and security rationale: [DECISIONS.md](./DECISIONS.md) D-008. Applied only to Supabase Development; the
+target was positively identified by the project reference embedded in both connection usernames (masked in
+reports, never recorded here), session pooler port 5432 (`DIRECT_URL`) and transaction pooler port 6543
+(`DATABASE_URL`) on the same pooler host, strict TLS (TLS 1.3, certificate authorized), PostgreSQL 17.12.
+
+| Migration | `migration.sql` sha256 (first 16 hex) | Result |
+| --- | --- | --- |
+| `20261214163500_create_workflow_component_definitions` | `b3e12ccc31366a27` | Applied once; unchanged afterwards |
+| `20261215164500_secure_prisma_migrations_table` | `149d9e7fd8d6812e` | Applied once with `prisma migrate deploy` (exit 0) |
+
+- Both history rows are finished, not rolled back, one applied step each, and checksums equal the file hashes.
+  `prisma migrate status`: up to date. `prisma migrate diff --from-config-datasource --to-schema --exit-code`: exit 0.
+- `_prisma_migrations`: RLS on, FORCE off, 0 policies, ACL reduced to the owner (`postgres`), 0 column ACLs; no
+  privileges for `PUBLIC`, `anon`, `authenticated`, or `service_role`, including through role membership.
+  `supabase_admin`, `supabase_etl_admin`, and `supabase_read_only_user` still have access (not in the ACL; Supabase
+  system roles via superuser or `pg_*` memberships). The Prisma Migrate connection kept working.
+- `workflow_component_definitions`: columns, 4 constraints, 3 indexes, trigger, function, ACL, RLS, and row count
+  (0) identical before and after the second migration. `anon` and `authenticated` have no access; `service_role`
+  keeps full privileges (accepted, OQ-015).
+- Runtime: `DatabaseService.ping()` and a Prisma `count()` succeed through the transaction pooler with strict TLS.
+  No test rows were written to the shared database; no seed data exists.
+- Local checks after the final files: oxlint, `prisma validate`, `build` exit 0; 43 unit tests and 8 e2e tests pass.
+
+### S3: isolated tests and limitations (not Supabase)
+
+- Real Prisma CLI 7.10.1 lifecycle (`migrate deploy`, `status`, `diff`) ran on a disposable local PostgreSQL 19.0
+  beta (Supabase is 17.12) with Supabase-like roles and default ACLs: reproduction of the Development state,
+  fresh database, non-BYPASSRLS owner, and shadow-database workflow. The unconditional hardening SQL failed the
+  shadow workflow (P3006); the conditional version passed everything.
+- Failure test: with `service_role` missing, the second migration rolled back entirely, yet Prisma left an
+  unfinished history row (bookkeeping is outside the explicit SQL transaction). `migrate resolve` was not run.
+- Limitations: PostgreSQL version and role setup are simulations; no Data API (PostgREST) was involved; a cluster
+  without any Supabase roles was not tested (the first migration is known to fail on the missing `anon`).
+- Not tested against a real Prisma shadow database on Supabase (`migrate dev` was never run there).
+
+### S3: hosted Preview verification (performed manually by the project owner, not by the agent)
+
+- For commit `39fbd07` both Preview deployments (Web and API) were Ready. `GET /` returns 200 `Hello World!`;
+  `GET /api/v1/health` and `GET /api/v1/health/db` return 200 with `Cache-Control: no-store`.
+- CORS allows the exact Web Preview origin and sends no `Access-Control-Allow-Origin` for `https://example.com`.
+- The Web Preview shows Frontend Running, API Reachable, and Database Connected; both health requests return 200
+  with browser caching disabled.
+- The owner confirmed in the Supabase Development dashboard that the Data API is disabled and no schema can be
+  queried through it (resolves OQ-015). API exposure and privileges must be reassessed if the Data API is enabled.
+
+- API: oxlint, `tsc --noEmit`, `prisma validate`, `prisma generate`, and `build` exit 0; 43 unit tests and 8 e2e
+  tests pass (previously 27 and 5).
+- `prisma validate` and `npm run build` also exit 0 with `DATABASE_URL`/`DIRECT_URL`/`DATABASE_SSL_CA` removed from the
+  process environment (`DOTENV_CONFIG_PATH` pointing to a missing file). The built app starts without them.
+- Built app against Supabase Development (transaction pooler, verified TLS): `/health/db` 200 `ok`; with
+  `VERCEL_ENV=production` 503 `disabled`; without `DATABASE_URL` 503 `not_configured`; unreachable URL 503
+  `unavailable` (log shows only an error code). `Cache-Control: no-store` was present on every response.
+- A single `PrismaClient` per instance is proven by unit tests (including concurrent first use); it was not
+  measured at the database level.
+- Not verified: CRUD and interactive transactions through the transaction pooler (deferred to later stages).
+
+### S2: Preview verification (performed manually by the project owner, not by the agent)
+
+- Both Preview deployments (Web and API) were Ready for commit `9928b56` before the configuration-only
+  redeployments described below.
+- API `GET /` returns `Hello World!`; `GET /api/v1/health` returns 200 `ok`; `GET /api/v1/health/db` returns 200
+  `{"status":"ok"}` (Preview reaches Supabase Development through Prisma).
+- Both health endpoints return `Cache-Control: no-store` and `X-Vercel-Cache: MISS`.
+- CORS: `Origin: https://example.com` receives no `Access-Control-Allow-Origin`; the exact Web Preview origin
+  receives a matching header; both responses include `Vary: Origin`.
+- The Web Preview shows Frontend Running, API Reachable, and Database Connected; DevTools shows HTTP 200 for both
+  health requests with browser caching disabled.
+- API Deployment Protection was restored to Standard Protection after testing. OQ-005 remains a known limitation.
+- The agent could not run hosted tests (HTTP 302 on unauthenticated requests) and did not inspect Vercel variables.
+- Preview URLs (branch aliases):
+  - Web: `https://graduation-project-management-platform-git-504b41-hcmute-itk-22.vercel.app`
+  - API: `https://graduation-project-management-platform-git-366ad3-hcmute-itk-22.vercel.app`
+
+### S4: seed applied to Supabase Development (Gate B)
+
+- Files: `apps/api/src/database/seed/` (data, logic, guard, CLI, spec), two `package.json` scripts, `.env.example`
+  note. Design: D-009. No schema, migration, permission, or dependency change.
+- Local checks: lint, build, `prisma validate`, 72 unit tests, and 8 e2e tests pass. Unit tests are mock-based and
+  do not prove real database rollback (deferred to S6 isolated integration tests; no conflicting data was
+  introduced into the shared Development database).
+- Guard fix: `DATABASE_URL` was optional in the guard; it is now required, must match the project reference, and
+  must use the transaction pooler (port 6543). Tests added.
+- First apply attempt failed with Prisma `P2010` and wrote nothing (table stayed at 0 rows). Cause, confirmed with
+  a sanitized diagnostic on Development: Prisma `$queryRaw` cannot deserialize the `void` result of
+  `pg_advisory_xact_lock`. Fix: `SELECT pg_advisory_xact_lock(hashtext($1::text)::bigint)::text`. The lock is held
+  during the transaction and is free afterwards (verified).
+- Preflight (target project `bmyr...dsbp`): both URLs match; `DIRECT_URL` session pooler 5432, `DATABASE_URL`
+  transaction pooler 6543; TLS 1.3 with certificate verification on both; both migrations finished, not rolled
+  back, checksums match the files; table had 0 rows; PostgreSQL 17.12.
+- Apply (once): 4 created, 4 rows written. Post-checks: exactly 4 rows (TOPIC_REGISTRATION, PROGRESS_REPORTING,
+  FINAL_DOCUMENT_SUBMISSION, PROJECT_COMPLETION), version 1, `is_active = true`, display names, descriptions, and
+  full `settings_schema` equal the seed data; RLS on, FORCE off, no policies on both tables; ACLs unchanged
+  (`_prisma_migrations` owner only; `workflow_component_definitions` owner + `service_role`, as accepted in D-008);
+  4 constraints, 3 indexes, 1 trigger; `DatabaseService.ping()` ok; Prisma `count()` = 4.
+- Dry-run afterwards: 4 unchanged, 0 writes. Idempotency apply (once): 4 unchanged, 0 writes; a hash over IDs,
+  `created_at`, `updated_at`, and `is_active` was identical before and after.
+- Limitations: real rollback on conflicting content is not tested against a real database yet (S6). Settings
+  validation library is deferred to M4. Open questions OQ-016 to OQ-019 added.
+- S4 hosted verification (owner, commit `3f2e76f`): both Previews Ready; `GET /` 200 `Hello World!`; both health
+  endpoints 200 with `Cache-Control: no-store`; CORS allows the exact Web Preview origin and not
+  `https://example.com`; Web shows Frontend Running, API Reachable, Database Connected. **S4 COMPLETED.**
+
+### S5: API foundation (Swagger, validation, error handling)
+
+- Dependencies (exact, no force flags): `@nestjs/swagger@12.1.3`, `class-validator@0.15.1`,
+  `class-transformer@0.5.1`. `npm audit` is identical to the baseline (10 findings, same packages); no
+  `npm audit fix`. New transitive `@scarf/scarf` has an install script that npm did not run.
+- Everything is wired in the shared `configureApp()` (`apps/api/src/app.setup.ts`); `main.ts` is unchanged.
+- Swagger UI at `/api/v1/docs`, OpenAPI JSON at `/api/v1/docs-json`, bundled `swagger-ui-dist` assets (no CDN),
+  explicit decorators (no compiler plugin). Gating (`apps/api/src/config/swagger.ts`): on Vercel only for
+  `VERCEL_ENV` preview/development; `VERCEL_ENV=production` or any other value is off; outside Vercel on for
+  `NODE_ENV` development/test or `SWAGGER_ENABLED=true`. Local developers: set `SWAGGER_ENABLED="true"` in
+  `apps/api/.env` or run with `NODE_ENV=development`.
+- Global `ValidationPipe` (whitelist, forbidNonWhitelisted, forbidUnknownValues, no implicit conversion) and a
+  global exception filter returning `{statusCode, error, message, path, timestamp}` (path without query string;
+  validation failures add `details: [{field, rules}]` without submitted values; unexpected errors are a generic 500).
+- Health contracts are preserved (exact 503 bodies and `no-store`) through a controller-scoped filter that passes
+  through only `HealthUnavailableException`.
+- Local checks: lint, build, `prisma validate`, 95 unit tests, 23 e2e tests pass. Built app tested locally: docs
+  200 with `SWAGGER_ENABLED=true`, bundled asset 200, unknown route returns the standard 404 JSON, health unchanged
+  (`not_configured` without a database); with `VERCEL_ENV=production` docs are 404 and `/health/db` is `disabled`.
+- Limitations: Swagger UI static assets returned 404 on the first Preview (see "S5 Preview findings"). Whether Preview
+  Swagger needs protection beyond Vercel Deployment Protection is recorded as OQ-020.
+### S6: Database integration tests (implemented, hosted regression pending)
+
+- `npm run test:db` (embedded PostgreSQL 17.12, see D-012): 4 files, 27 tests pass, run three times; no leftover
+  `gpmp-pgtest-*` directories or harness `postgres` processes afterwards.
+- Also pass: lint, 95 unit tests, 23 e2e tests, build (no test code or embedded binaries in `dist`),
+  `prisma validate`. `npm audit`: 10 findings, identical to the baseline.
+- No change to the schema, migrations, seed data or Production configuration. Seed adapter extracted unchanged.
+- Hosted regression (owner, Preview, `076fc8d`): root 200; health and health/db 200 with `no-store`; Swagger UI and
+  all assets 200; `docs-json` valid; standardized 404 without query string or submitted value; CORS allows only the
+  Web Preview origin; Web shows Frontend Running, API Reachable, Database Connected. **S6 COMPLETED.**
+- Focused review of the `seed/run.ts` -> `seed/prisma-seed-database.ts` extraction: the adapter body (read-only
+  `SET TRANSACTION READ ONLY`, `pg_advisory_xact_lock` with the `::text` cast, `findByKey` select, `create` mapping,
+  `maxWait` 10 s / `timeout` 30 s) is moved verbatim; `run.ts` keeps the same guards, PrismaPg/SSL setup and
+  error handling. No behavior change found.
+- Audit comparison: the earlier baseline exists only as prose/tables in `DEPENDENCY_AUDIT.md`, not as machine-readable
+  JSON. The current `npm audit --json` lists the same 10 packages (`@nestjs/cli`, `@nestjs/mau`, `@prisma/config`,
+  `effect`, `external-editor`, `inquirer`, `minimatch`, `prisma`, `tmp`, `undici`), the documented advisories
+  (GHSA-7589-6fvf-x4pw, GHSA-3924-r96c-gp9w, GHSA-52f5-9888-hmc6, GHSA-ph9p-34f9-6g65, 21 `undici` advisories) and
+  the same severities; `embedded-postgres` adds none. This is a comparison against the documented baseline only.
+- Known limitations: `embedded-postgres` is a pinned beta devDependency; Windows + Node.js 24 verified, Linux and
+  macOS not verified; embedded tests do not replace Supabase TLS/pooler verification; audit findings stay in OQ-014.
+
+### S7: Documentation and final Milestone 1 preparation (documentation only)
+
+- Updated: root README (environment variables, quality checks, Swagger, migrations and seed, Vercel Preview aliases,
+  Deployment Protection, Production without a database), `apps/api/.env.example` comments, API README pointer,
+  new [database/ERD.md](./database/ERD.md) (actual `workflow_component_definitions` schema and `_prisma_migrations`
+  only), D-012 closure. No schema, migration, seed, dependency or runtime source change.
+- Hosted verification (owner, Preview, `3f73b18`): both deployments Ready; root 200; health and health/db 200 with
+  `no-store`; Swagger UI, assets and `docs-json` OK; standardized 404 without query string or submitted value; CORS
+  allows only the Web Preview origin; Web shows Frontend Running, API Reachable, Database Connected. **S7 COMPLETED.**
+- Final local verification: 95 unit, 23 e2e and 27 database integration tests passed; lint, build, `prisma validate`
+  and web lint/build passed.
+
+### Milestone 1 status
+
+Implementation S1-S7 complete and Preview-verified. **Milestone 1 is NOT fully completed**: the squash merge of
+draft PR #3 and the Production verification are pending. Production is unverified for Milestone 1 until then.
+
+### Pre-merge review of PR #3 (agent, against `main` `f3d78c8`)
+
+- Scope: 52 files, 10 commits; backend foundation only (Prisma, one catalog table, seed CLI, validation, exception
+  filter, Swagger, health contract preservation, tests, docs). No authentication, tenancy or business endpoints.
+- No conflicts with `main` (merge-tree clean); branch equals its remote; both Vercel statuses `success`.
+- No `.env`, `.vercel`, generated client, SQL dumps or test artifacts tracked (`src/generated/` is ignored). Only
+  the two approved migration files are SQL. `infra/` is untracked and not part of the PR.
+- Runtime code does not import `embedded-postgres`, vitest, supertest, `dotenv` or `test/`. `tsconfig.build.json`
+  excludes tests. `main.ts` keeps `void bootstrap()` and ESM.
+- Production: no `DATABASE_URL`; `/health/db` is `disabled`; the seed CLI refuses Vercel/production and has no
+  loopback exception; Swagger gating fails closed (simulated Production locally: docs, docs-json and asset 404).
+- The PR description is stale (it still describes S1-S2); update it before Ready or use a new squash message.
+- OQ-014 audit detail. `npm audit`: 10 findings. `npm audit --omit=dev`: 3 high (`prisma` -> `@prisma/config` ->
+  `effect@3.20.0`, GHSA-7589-6fvf-x4pw). `prisma` is a devDependency, but npm also installs it as the optional peer
+  of `@prisma/client`, so it appears in the production tree; therefore "only devDependencies" is not a sufficient
+  argument. Evidence that it is not executed: `@prisma/client` runtime files and `src/` do not reference `effect`
+  or `@prisma/config`. The other 7 findings (`@nestjs/cli`, `@nestjs/mau`, `inquirer`, `external-editor`, `tmp`,
+  `undici`, `minimatch`) are dev-only (build/tooling). Limitation: the contents of the actual Vercel Function
+  bundle were not inspected, so presence of `effect` in the deployed bundle is unconfirmed.
+
+### Open questions at merge (classification)
+
+| OQ | Verdict | Justification |
+|---|---|---|
+| OQ-003 Production database | Accepted follow-up (owner decided: Production stays without a database in Milestone 1) | The no-DB state is supported and verified locally and in M0 |
+| OQ-005 Preview Deployment Protection | Accepted follow-up | Preview-only; Production is unaffected |
+| OQ-014 Dependency vulnerabilities | Accepted follow-up, owner awareness required | One high ReDoS advisory (`effect`) sits on a CLI-config path not used at runtime; no fix applied; bundle contents unconfirmed |
+| OQ-020 Swagger protection on Preview | Accepted follow-up | Swagger is disabled in Production |
+| OQ-001, OQ-004, OQ-010..OQ-013, OQ-016..OQ-019 | Accepted follow-up | Concern later milestones or Preview behavior |
+
+### Milestone 1 acceptance checklist (before merging draft PR #3)
+
+- [x] S1-S7 completed and owner-verified on Preview (S1 `81ce67c`, S2 `9928b56`, S3 `39fbd07`, S4 `3f2e76f`,
+  S5 `da15f7d`/`eb201a9`, S6 `076fc8d`, S7 `3f73b18`).
+- [ ] Owner decision: mark PR #3 Ready and squash merge (not authorized yet).
+- [ ] Owner confirms Production settings (below) and the post-merge checklist is run.
+
+### Production settings the owner must confirm before merging (values must not be shared)
+
+- API Production project: `DATABASE_URL` and `DIRECT_URL` are NOT set (and no Development credentials);
+  `VERCEL_ENV` resolves to `production`; `FRONTEND_URL` lists only the Production frontend origin.
+- Web Production project: `VITE_API_BASE_URL` points to the Production API.
+- Node.js 24.x in both projects; Production branch is `main`; no automatic migration or seed step.
+
+### Post-merge Production verification checklist
+
+1. Both Production deployments are built from the squash merge commit on `main` (record its hash).
+2. `GET /` on the Production API: 200.
+3. `GET /api/v1/health`: 200 with `Cache-Control: no-store`.
+4. `GET /api/v1/health/db`: 503 `{"status":"disabled"}` with `Cache-Control: no-store`.
+5. `/api/v1/docs`, `/api/v1/docs-json` and `/api/v1/docs/swagger-ui.css`: 404.
+6. An unknown route returns the standardized 404 JSON without the query string or submitted value.
+7. CORS: the Production frontend origin is allowed; `https://example.com` gets no `Access-Control-Allow-Origin`.
+8. The Production frontend loads and reaches the Production API (it shows the database as disabled, not connected).
+9. Vercel Production environment variables contain no Development database credentials (owner check; do not
+   share values).
+10. No migration or seed was run against Production (no Production database exists).
+
+### Preview environment variable issue (resolved by the owner, no code change)
+
+- Symptom: the first hosted integration check failed. Cause: the Preview values of `FRONTEND_URL` (API project) and
+  `VITE_API_BASE_URL` (Web project) still pointed at the Milestone 0 branch aliases, so the new Preview Web
+  origin was rejected by CORS and the new Web build called the old API.
+- Resolution: the owner set both variables to the new branch aliases and redeployed both projects.
+- **Operating rule for every new milestone branch:** Preview aliases are branch-specific (OQ-004). Before hosted
+  verification, update `FRONTEND_URL` (API, Preview) and `VITE_API_BASE_URL` (Web, Preview) to the new aliases and
+  redeploy, since both values are read at build or start time. No automation is implemented yet.
+
+### Dependency vulnerabilities
+
+- Reassessed after S2; no confirmed issue blocks S2 or S3. Details, evidence, uncertainties, and options:
+  [DEPENDENCY_AUDIT.md](./DEPENDENCY_AUDIT.md). No dependency was changed, upgraded, or downgraded.
+
 ## Baseline URLs (owner-reported)
 
 - Frontend Production: https://graduation-project-management-platf-rose.vercel.app
@@ -94,8 +348,32 @@ the owner; later commits are docs only). Earlier rounds covered `1816dfb`:
 ## Database and migrations
 
 - Supabase Development project: `graduation-platform-dev` (connectivity verified with `SELECT 1` only).
-- No Prisma schema, migrations, or seed data exist. None were run.
+- Prisma 7.10.1 is configured; `apps/api/prisma/schema.prisma` has one model, `WorkflowComponentDefinition`.
+  Two migrations are applied to Supabase Development (see "S3: migrations applied"). No seed data exists; the
+  table is empty. Production has no database and no migrations were run there.
 
 ## Blockers and open items
 
 See [OPEN_QUESTIONS.md](./OPEN_QUESTIONS.md).
+
+### S5 Preview findings (commit `da15f7d`) and Swagger asset fix
+
+- Manual Preview verification (owner): both Previews Ready; `GET /` 200 `Hello World!`; both health endpoints 200
+  with `no-store`; CORS allows the Web Preview origin and not `https://example.com`; the standardized 404 body
+  has no query string, submitted values, or stack trace; `/api/v1/docs-json` returns valid OpenAPI with the
+  expected paths and health schemas; Web shows Frontend Running, API Reachable, Database Connected.
+- Defect: `/api/v1/docs` rendered a blank page. Network: `docs` 200, `swagger-ui-init.js` 200 (generated by
+  Nest), `swagger-ui.css`, `swagger-ui-bundle.js`, `swagger-ui-standalone-preset.js` 404.
+- Root cause (inferred from code and symptoms; locally the same routes return 200): `@nestjs/swagger` serves these
+  files with Express static from the directory returned by `require('swagger-ui-dist/absolute-path.js')()`. That
+  is a runtime-computed directory, so Vercel's file tracing packages `absolute-path.js` but not the asset files.
+  Only the dynamically generated init script worked. Fix attempt 1 (``vercel.json`` includeFiles) failed the API deployment; attempt 2 uses traceable ``require.resolve`` references and was verified by the owner. See D-011.
+- S5 final hosted verification (owner, commit `eb201a9`): both Previews Ready; `/api/v1/docs` renders with documented
+  endpoints and response schemas; `swagger-ui.css`, `swagger-ui-bundle.js`, `swagger-ui-standalone-preset.js`,
+  `swagger-ui-init.js` and `favicon-32x32.png` all 200; `/api/v1/docs-json` valid OpenAPI; regression checks
+  (root, health, database health, standardized 404, query-string sanitization, strict CORS, Web status page) passed.
+  **S5 COMPLETED.** Verified external behavior: the assets load on Preview after `eb201a9`. Inferred (not observed
+  in Vercel build output): the cause was that file tracing did not package the runtime-resolved asset directory.
+- Housekeeping: `apps/api/vercel.json` (added in `9321f46`, rejected by Vercel) was removed in `eb201a9`. The
+  temporary `.vercel/`, `.env.local` and `apps/api/.gitignore` created by Vercel CLI troubleshooting were
+  untracked and have been deleted; no tracked configuration was removed and nothing generated was committed.
