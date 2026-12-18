@@ -117,7 +117,13 @@
 ## D-010: API foundation: Swagger, validation, error handling (Milestone 1, S5)
 
 - Dependencies: `@nestjs/swagger@12.1.3`, `class-validator@0.15.1`, `class-transformer@0.5.1` (exact versions; audit baseline unchanged).
-- Swagger at `/api/v1/docs` and `/api/v1/docs-json` with explicit decorators and bundled assets (no CDN, no compiler plugin). Gating fails closed: on Vercel only `VERCEL_ENV` preview/development enable it (`production` never); outside Vercel `NODE_ENV` development/test or `SWAGGER_ENABLED=true`. Hosted asset delivery is verified on Preview.
+- Swagger at `/api/v1/docs` and `/api/v1/docs-json` with explicit decorators and bundled assets (no CDN, no compiler plugin). Gating fails closed: on Vercel only `VERCEL_ENV` preview/development enable it (`production` never); outside Vercel `NODE_ENV` development/test or `SWAGGER_ENABLED=true`. Hosted asset delivery is NOT yet verified: the first Preview (`da15f7d`) returned 404 for the static UI assets (see D-011).
 - Validation: global pipe with whitelist, forbidNonWhitelisted, forbidUnknownValues, and no implicit conversion (use explicit `@Type`/`@Transform`). Responses list `{field, rules}` only, never submitted values.
 - Errors: global filter returns `{statusCode, error, message, path, timestamp}` with static client-safe messages by status (HttpException message strings are not trusted), pathname without query string, and a generic 500. No request ID and no new logging framework. Nest returns 404 (not 405) for unmatched methods.
 - Health 503 bodies and `no-store` are preserved by a controller-scoped filter that passes through only `HealthUnavailableException`.
+
+## D-011: Package Swagger UI assets with the Vercel function (Milestone 1, S5)
+
+- `apps/api/vercel.json` adds `functions["src/main.ts"].includeFiles` for only the required `swagger-ui-dist` files (css, the two JS bundles, favicons, `absolute-path.js`, `package.json`). No CDN, no new dependency, no change to the deployment architecture, `main.ts`, or gating.
+- Asset routes are served by the same Nest static middleware, so they are unavailable wherever Swagger is disabled (verified locally with `VERCEL_ENV=production`).
+- The root cause is inferred, not observed in Vercel build output. If assets still return 404 on Preview, the fallback is a build-time copy of the assets into a traced location served through `customSwaggerUiPath` (requires approval).

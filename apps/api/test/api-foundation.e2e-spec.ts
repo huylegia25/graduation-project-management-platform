@@ -259,9 +259,19 @@ describe('API foundation (e2e)', () => {
 
     it('serves bundled UI assets', async () => {
       app = await createApp({ VERCEL_ENV: 'preview' });
-      await request(app.getHttpServer())
-        .get('/api/v1/docs/swagger-ui-bundle.js')
-        .expect(200);
+      const assets = [
+        ['swagger-ui.css', /text\/css/],
+        ['swagger-ui-bundle.js', /javascript/],
+        ['swagger-ui-standalone-preset.js', /javascript/],
+      ] as const;
+      for (const [file, type] of assets) {
+        const res = await request(app.getHttpServer())
+          .get(`/api/v1/docs/${file}`)
+          .buffer(true)
+          .expect(200);
+        expect(res.headers['content-type']).toMatch(type);
+        expect(Number(res.headers['content-length'])).toBeGreaterThan(1000);
+      }
     });
 
     it.each([
@@ -282,6 +292,12 @@ describe('API foundation (e2e)', () => {
       app = await createApp(env);
       await request(app.getHttpServer()).get('/api/v1/docs').expect(404);
       await request(app.getHttpServer()).get('/api/v1/docs-json').expect(404);
+      await request(app.getHttpServer())
+        .get('/api/v1/docs/swagger-ui-bundle.js')
+        .expect(404);
+      await request(app.getHttpServer())
+        .get('/api/v1/docs/swagger-ui.css')
+        .expect(404);
     });
   });
 });
