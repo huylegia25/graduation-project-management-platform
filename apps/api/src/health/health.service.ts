@@ -19,6 +19,13 @@ export interface DatabaseHealth {
 export type DatabaseUnavailableStatus =
   'unavailable' | 'not_configured' | 'disabled';
 
+/** 503 whose body is exactly `{ status }`; see HealthExceptionFilter. */
+export class HealthUnavailableException extends ServiceUnavailableException {
+  constructor(readonly healthStatus: DatabaseUnavailableStatus) {
+    super({ status: healthStatus });
+  }
+}
+
 @Injectable()
 export class HealthService {
   private readonly logger = new Logger(HealthService.name);
@@ -55,6 +62,6 @@ export class HealthService {
   }
 
   private unavailable(status: DatabaseUnavailableStatus) {
-    return new ServiceUnavailableException({ status });
+    return new HealthUnavailableException(status);
   }
 }

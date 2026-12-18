@@ -48,3 +48,4 @@ Unresolved decisions. Do not implement irreversible choices for these without ap
 - **OQ-017** Progress reporting schedule: anchor date, reporting windows, deadline time, timezone, and late-submission semantics (not implemented in S4; needed in M6).
 - **OQ-018** `FINAL_DOCUMENT_SUBMISSION` limits (1-50 MiB, default 20, PDF/DOC/DOCX) are provisional and must be verified against the real upload architecture and storage limits (for example the Vercel request body limit and Supabase plan limits) in M6.
 - **OQ-019** Whether both completion confirmations may be disabled together, and the full completion rules (see OQ-013) for M7.
+- **OQ-020** Whether Swagger UI on Preview needs protection beyond Vercel Deployment Protection (S5). Currently it is enabled on Preview only; Production and unknown environments are disabled.

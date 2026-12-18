@@ -113,3 +113,11 @@
 - Unit tests use a mock transaction: they verify the logic, transaction usage, and error propagation, not real database rollback. Real database behavior is verified at the apply gate and in S6.
 - Settings validation (library choice, for example Ajv) is deferred to Milestone 4 with its own dependency approval.
 - The advisory lock statement must cast its result (`pg_advisory_xact_lock(...)::text`): Prisma `queryRaw` fails with P2010 on the `void` result. The guard requires both `DIRECT_URL` (session pooler, 5432) and `DATABASE_URL` (transaction pooler, 6543) to match the expected project reference.
+
+## D-010: API foundation: Swagger, validation, error handling (Milestone 1, S5)
+
+- Dependencies: `@nestjs/swagger@12.1.3`, `class-validator@0.15.1`, `class-transformer@0.5.1` (exact versions; audit baseline unchanged).
+- Swagger at `/api/v1/docs` and `/api/v1/docs-json` with explicit decorators and bundled assets (no CDN, no compiler plugin). Gating fails closed: on Vercel only `VERCEL_ENV` preview/development enable it (`production` never); outside Vercel `NODE_ENV` development/test or `SWAGGER_ENABLED=true`. Hosted asset delivery is verified on Preview.
+- Validation: global pipe with whitelist, forbidNonWhitelisted, forbidUnknownValues, and no implicit conversion (use explicit `@Type`/`@Transform`). Responses list `{field, rules}` only, never submitted values.
+- Errors: global filter returns `{statusCode, error, message, path, timestamp}` with static client-safe messages by status (HttpException message strings are not trusted), pathname without query string, and a generic 500. No request ID and no new logging framework. Nest returns 404 (not 405) for unmatched methods.
+- Health 503 bodies and `no-store` are preserved by a controller-scoped filter that passes through only `HealthUnavailableException`.

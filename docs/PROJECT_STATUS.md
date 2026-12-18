@@ -1,6 +1,6 @@
 ﻿# Project Status
 
-Last updated: 2026-12-16 (Milestone 1 in progress: S1, S2 and S3 completed; S4 seed applied to Development; `main` at `f3d78c8`)
+Last updated: 2026-12-18 (Milestone 1 in progress: S1-S4 completed; S5 implemented, hosted Preview verification pending; `main` at `f3d78c8`)
 
 ## Summary
 
@@ -9,8 +9,8 @@ Last updated: 2026-12-16 (Milestone 1 in progress: S1, S2 and S3 completed; S4 s
   `cdf2a53d39b4c1835c112486ef103070b8ed9179` (merged 2026-12-12T23:28:03Z UTC). PR #2 (docs) was squash-merged as
   `f3d78c8`. The feature branches have not been deleted.
 - **Milestone 1 (backend foundation and database): IN PROGRESS** on branch `feat/milestone-1-backend-foundation`
-  (draft PR #3, not merged). S1, S2 and S3 are completed (S3 hosted Preview verified by the owner);   S4
-  (seed) is applied to Supabase Development and awaits hosted Preview verification. See "Milestone 1" below.
+  (draft PR #3, not merged).   S1-S4 are completed (hosted Preview verified by the owner); S5 (API
+    foundation) is implemented and awaits hosted Preview verification. See "Milestone 1" below.
 - Production: both Vercel Production deployments were verified manually by the owner against the agreed
   acceptance criteria (passed). Production has no database; `/api/v1/health/db` is intentionally disabled there
   (503 `disabled`) and Production must never connect to Supabase Development.
@@ -99,8 +99,8 @@ Stages are approved one at a time by the owner.
 | S1 | Prisma tooling and strict-TLS migration connection (no models) | Completed (commit `81ce67c`) |
 | S2 | `DatabaseService` on PrismaClient + `PrismaPg`, Preview deployment #1 | **Completed** (commit `9928b56`) |
 | S3 | `workflow_component_definitions` model, migration, and `_prisma_migrations` hardening (approval gate A) | **Completed** (commit `39fbd07`; migrations applied to Supabase Development; hosted Preview verified by the owner) |
-| S4 | Immutable seed (approval gate B) | Seed applied to Supabase Development (Gate B approved); hosted Preview verification pending |
-| S5 | Validation, exception filter, Swagger, Preview #2 | Not started |
+| S4 | Immutable seed (approval gate B) | **COMPLETED** (commit `3f2e76f`; hosted Preview verified by the owner) |
+| S5 | Validation, exception filter, Swagger, Preview #2 | Implemented; hosted Preview verification pending |
 | S6 | Database integration tests (needs an approved isolation strategy first) | Not started |
 | S7 | README, `.env.example`, decisions, ERD, final Preview | Not started |
 
@@ -204,6 +204,31 @@ reports, never recorded here), session pooler port 5432 (`DIRECT_URL`) and trans
   `created_at`, `updated_at`, and `is_active` was identical before and after.
 - Limitations: real rollback on conflicting content is not tested against a real database yet (S6). Settings
   validation library is deferred to M4. Open questions OQ-016 to OQ-019 added.
+- S4 hosted verification (owner, commit `3f2e76f`): both Previews Ready; `GET /` 200 `Hello World!`; both health
+  endpoints 200 with `Cache-Control: no-store`; CORS allows the exact Web Preview origin and not
+  `https://example.com`; Web shows Frontend Running, API Reachable, Database Connected. **S4 COMPLETED.**
+
+### S5: API foundation (Swagger, validation, error handling)
+
+- Dependencies (exact, no force flags): `@nestjs/swagger@12.1.3`, `class-validator@0.15.1`,
+  `class-transformer@0.5.1`. `npm audit` is identical to the baseline (10 findings, same packages); no
+  `npm audit fix`. New transitive `@scarf/scarf` has an install script that npm did not run.
+- Everything is wired in the shared `configureApp()` (`apps/api/src/app.setup.ts`); `main.ts` is unchanged.
+- Swagger UI at `/api/v1/docs`, OpenAPI JSON at `/api/v1/docs-json`, bundled `swagger-ui-dist` assets (no CDN),
+  explicit decorators (no compiler plugin). Gating (`apps/api/src/config/swagger.ts`): on Vercel only for
+  `VERCEL_ENV` preview/development; `VERCEL_ENV=production` or any other value is off; outside Vercel on for
+  `NODE_ENV` development/test or `SWAGGER_ENABLED=true`. Local developers: set `SWAGGER_ENABLED="true"` in
+  `apps/api/.env` or run with `NODE_ENV=development`.
+- Global `ValidationPipe` (whitelist, forbidNonWhitelisted, forbidUnknownValues, no implicit conversion) and a
+  global exception filter returning `{statusCode, error, message, path, timestamp}` (path without query string;
+  validation failures add `details: [{field, rules}]` without submitted values; unexpected errors are a generic 500).
+- Health contracts are preserved (exact 503 bodies and `no-store`) through a controller-scoped filter that passes
+  through only `HealthUnavailableException`.
+- Local checks: lint, build, `prisma validate`, 95 unit tests, 23 e2e tests pass. Built app tested locally: docs
+  200 with `SWAGGER_ENABLED=true`, bundled asset 200, unknown route returns the standard 404 JSON, health unchanged
+  (`not_configured` without a database); with `VERCEL_ENV=production` docs are 404 and `/health/db` is `disabled`.
+- Limitations: whether Vercel bundles the Swagger UI assets is verified only on hosted Preview. Whether Preview
+  Swagger needs protection beyond Vercel Deployment Protection is recorded as OQ-020.
 ### Preview environment variable issue (resolved by the owner, no code change)
 
 - Symptom: the first hosted integration check failed. Cause: the Preview values of `FRONTEND_URL` (API project) and
