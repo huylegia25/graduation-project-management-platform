@@ -8,8 +8,6 @@ import { DatabaseService } from '../database/database.service.js';
 import { Prisma } from '../generated/prisma/client.js';
 import {
   AUTH_CLOCK,
-  FIRST_TOKEN_SKEW_MS,
-  MAX_FAMILY_LIFETIME_MS,
   OPAQUE_ID_PATTERN,
   systemClock,
   type AuthClock,
@@ -29,6 +27,7 @@ import {
   SessionNotCreatableError,
 } from './auth-errors.js';
 import { currentRevokeReason } from './revoke-reason.js';
+import { currentNewSession } from './session-issuance.js';
 
 const TX_OPTIONS = { maxWait: 5_000, timeout: 10_000 } as const;
 
@@ -105,11 +104,12 @@ export class PrismaRefreshTokenStore implements RefreshTokenStore {
   }
 
   /**
-   * One transaction. A first token (unknown family) creates the family from
-   * the record's own claims; a later token must belong to the same user, the
-   * same family expiry and the same sid/sv. A successor saved for a revoked or
-   * obsolete family is stored but unusable, so a late save never revives a
-   * family, and an unknown family is never created from a successor.
+   * One transaction. An unknown family is created only inside the login
+   * flow's withNewSession grant, from the record's own claims; a later token
+   * must belong to the same user, the same family expiry and the same sid/sv.
+   * A successor saved for a revoked or obsolete family is stored but unusable,
+   * so a late save never revives a family, and an unknown family is never
+   * created from a successor.
    */
   async saveRefreshToken(record: RefreshTokenRecord): Promise<void> {
     this.validate(record);
@@ -172,22 +172,27 @@ export class PrismaRefreshTokenStore implements RefreshTokenStore {
   async markRefreshTokenUsed(id: string, at: Date): Promise<boolean> {
     return this.transact(async (tx) => {
       const owner = await tx.$queryRaw<
-        { family_id: string; user_id: string }[]
+        { family_id: string; user_id: string; expires_ms: number }[]
       >`
-        SELECT t.family_id, f.user_id
+        SELECT t.family_id, f.user_id,
+               (extract(epoch from t.expires_at) * 1000)::float8 AS expires_ms
           FROM auth_refresh_tokens t
           JOIN auth_session_families f ON f.id = t.family_id
          WHERE t.id = ${id}`;
       if (!owner[0]) {
         return false;
       }
-      // user_id of a family never changes, so reading it before the locks is safe.
+      // user_id and expires_at of a token never change, so reading them before the locks is safe.
       const account = await lockAccountShared(tx, owner[0].user_id);
       const family = await lockFamilyShared(tx, owner[0].family_id);
+      // The clock is read after the locks: a token that expired while this
+      // call waited for them must not be consumed.
+      const now = this.clock();
       if (
         !account ||
         !family ||
-        !isSessionUsable(family, account, this.clock())
+        now.getTime() >= owner[0].expires_ms ||
+        !isSessionUsable(family, account, now)
       ) {
         return false;
       }
@@ -294,7 +299,7 @@ export class PrismaRefreshTokenStore implements RefreshTokenStore {
     }
   }
 
-  /** sid/sv for a new family; only the very first token of a family qualifies. */
+  /** sid/sv for a new family; only a record matching the login flow's grant qualifies. */
   private firstTokenSession(record: RefreshTokenRecord): {
     sid: string;
     sv: number;
@@ -309,11 +314,14 @@ export class PrismaRefreshTokenStore implements RefreshTokenStore {
     ) {
       throw new RefreshTokenRecordError('missing or invalid sid/sv claims');
     }
-    const skew =
-      record.createdAt.getTime() -
-      (record.familyExpiresAt.getTime() - MAX_FAMILY_LIFETIME_MS);
-    if (skew < 0 || skew > FIRST_TOKEN_SKEW_MS) {
-      throw new RefreshTokenRecordError('not the first token of a family');
+    const grant = currentNewSession();
+    if (
+      !grant ||
+      grant.userId !== record.userId ||
+      grant.sid !== sid ||
+      grant.sv !== sv
+    ) {
+      throw new RefreshTokenRecordError('family creation is not authorized');
     }
     return { sid, sv };
   }

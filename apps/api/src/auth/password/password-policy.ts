@@ -3,6 +3,13 @@ import { APPLICATION_TERMS, COMMON_BASE_WORDS } from './common-passwords.js';
 // Approved policy (D-013): length only, no composition rules.
 export const MIN_PASSWORD_LENGTH = 15;
 export const MAX_PASSWORD_LENGTH = 128;
+/**
+ * Ceiling on the raw request value (UTF-16 units, before NFKC). The policy
+ * limits the normalized length, and normalization can shrink or grow a raw
+ * value, so every endpoint that accepts a password uses this same raw limit:
+ * whatever change-password accepts, login accepts too.
+ */
+export const MAX_RAW_PASSWORD_LENGTH = 1024;
 
 export type PasswordRule =
   | 'minLength'

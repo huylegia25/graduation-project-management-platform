@@ -425,6 +425,14 @@ Milestone 2 is the next milestone and has NOT STARTED.
   (+13: policy, semaphore, PasswordService); 23 e2e (unchanged); 104 database integration tests (+50: 10 official
   store-contract cases run against the real store, 40 service/race tests; the new auth spec was run three times,
   all green); `npm run build` and `prisma validate` pass.
+- Hardening patch after the owner's source review of `4f3e1a2` (details: D-015, "S3 hardening patch"): token expiry
+  rechecked under the locks in `markRefreshTokenUsed`; change-password revalidates family, version, activation and
+  lockout inside its transaction; family creation only through the login flow's server-side grant (timing heuristic
+  removed); failed-login updates bound to the observed `session_version`; refresh failures use `UNSPECIFIED` instead
+  of `REUSE_DETECTED`; one raw password length limit shared by login and change-password. Results after the patch
+  (agent-executed, disposable PostgreSQL): lint 0; 121 unit; 23 e2e; 112 database integration (10 official
+  store-contract cases on the real store + 48 service/race tests + 54 earlier); build and `prisma validate` pass. Not
+  pushed; no hosted verification.
 - Finding fixed during S3: the Prisma pg adapter misreads `timestamptz` unless the session time zone is UTC (found
   because the local cluster runs in Asia/Bangkok). All auth SQL now binds ISO UTC text and reads epoch
   milliseconds; the test database defaults to UTC+14 so the regression stays visible.

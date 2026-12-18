@@ -122,9 +122,15 @@ export class AuthRepository {
    * against the locked row, so concurrent failures cannot lose increments. An
    * attempt outside the 15 minute window restarts the count; the fifth inside
    * it sets locked_until. While a lock is active nothing is written, so
-   * further attempts neither count nor extend it.
+   * further attempts neither count nor extend it. The update is bound to the
+   * session_version of the credentials that were checked: a failure against
+   * an old password never touches the lockout state of the new one.
    */
-  async recordFailedLogin(userId: string, now: Date): Promise<void> {
+  async recordFailedLogin(
+    userId: string,
+    observedVersion: number,
+    now: Date,
+  ): Promise<void> {
     const windowStart = ts(new Date(now.getTime() - LOCKOUT_WINDOW_MS));
     const lockUntil = ts(new Date(now.getTime() + LOCKOUT_DURATION_MS));
     const at = ts(now);
@@ -142,6 +148,7 @@ export class AuthRepository {
           THEN ${lockUntil} ELSE locked_until END,
         updated_at = ${at}
       WHERE id = ${userId}::uuid
+        AND session_version = ${observedVersion}
         AND is_active
         AND (locked_until IS NULL OR locked_until <= ${at})`;
   }
@@ -243,38 +250,82 @@ export class AuthRepository {
   }
 
   /**
-   * Replaces the password in one transaction: takes the user row exclusively,
-   * checks the version the current password was verified against, then updates
-   * the hash, raises session_version, clears must_change_password and the
-   * lockout counters, and revokes every open family. Returns false when the
-   * account changed since the verification (stale), changing nothing.
+   * Replaces the password in one transaction (no hashing happens inside it).
+   * Lock order: user row exclusively, then the requesting session family
+   * (shared). Under those locks it revalidates everything the earlier,
+   * lock-free reads and the password verification assumed: the requesting
+   * family exists, belongs to the user, is bound to the verified version and
+   * is usable (not revoked or expired), the user and university are active, the
+   * version still equals the one the current password was verified against,
+   * and no lockout is active. Only then does it update the hash, raise
+   * session_version, clear must_change_password and the lockout counters, and
+   * revoke every open family. 'stale' and 'locked' change nothing.
    */
   async changePassword(
     userId: string,
+    sessionId: string,
     verifiedVersion: number,
     newHash: string,
     now: Date,
-  ): Promise<boolean> {
+  ): Promise<'changed' | 'stale' | 'locked'> {
     return this.database.getClient().$transaction(async (tx) => {
       const rows = await tx.$queryRaw<
         {
           session_version: number;
           is_active: boolean;
           university_ok: boolean;
+          locked_ms: number | null;
         }[]
-      >`SELECT u.session_version, u.is_active, (un.id IS NULL OR un.is_active) AS university_ok
+      >`SELECT u.session_version, u.is_active, (un.id IS NULL OR un.is_active) AS university_ok,
+               (extract(epoch from u.locked_until) * 1000)::float8 AS locked_ms
           FROM users u
           LEFT JOIN universities un ON un.id = u.university_id
          WHERE u.id = ${userId}::uuid
            FOR UPDATE OF u`;
       const row = rows[0];
+      if (!row) {
+        return 'stale';
+      }
+      if (row.locked_ms !== null && fromEpochMs(row.locked_ms) > now) {
+        return 'locked';
+      }
+      const families = await tx.$queryRaw<
+        {
+          user_id: string;
+          session_version: number;
+          expires_ms: number;
+          revoked_ms: number | null;
+        }[]
+      >`SELECT user_id, session_version,
+               (extract(epoch from expires_at) * 1000)::float8 AS expires_ms,
+               (extract(epoch from revoked_at) * 1000)::float8 AS revoked_ms
+          FROM auth_session_families
+         WHERE session_id = ${sessionId}
+           FOR SHARE`;
+      const family = families[0];
       if (
-        !row ||
-        !row.is_active ||
-        !row.university_ok ||
-        row.session_version !== verifiedVersion
+        !family ||
+        family.user_id !== userId ||
+        family.session_version !== verifiedVersion ||
+        row.session_version !== verifiedVersion ||
+        !isSessionUsable(
+          {
+            sessionVersion: family.session_version,
+            expiresAt: fromEpochMs(family.expires_ms),
+            revokedAt:
+              family.revoked_ms === null
+                ? null
+                : fromEpochMs(family.revoked_ms),
+          },
+          {
+            sessionVersion: row.session_version,
+            isActive: row.is_active,
+            universityActive: row.university_ok,
+          },
+          now,
+        )
       ) {
-        return false;
+        return 'stale';
       }
       const at = ts(now);
       await tx.$executeRaw`UPDATE users SET
@@ -286,7 +337,7 @@ export class AuthRepository {
           updated_at = ${at}
         WHERE id = ${userId}::uuid`;
       await revokeOpenFamilies(tx, userId, 'PASSWORD_CHANGE', now);
-      return true;
+      return 'changed';
     }, TX_OPTIONS);
   }
 }

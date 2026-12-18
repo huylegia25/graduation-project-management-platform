@@ -22,6 +22,8 @@ import {
 } from '../../src/auth/auth-errors.js';
 import { AuthModule } from '../../src/auth/auth.module.js';
 import { PrismaRefreshTokenStore } from '../../src/auth/refresh-token.store.js';
+import { AuthRepository } from '../../src/auth/auth.repository.js';
+import { withNewSession } from '../../src/auth/session-issuance.js';
 import { AuthConfigError } from '../../src/config/auth-config.js';
 import { DatabaseService } from '../../src/database/database.service.js';
 import {
@@ -630,7 +632,7 @@ describe('authentication service (isolated app, disposable PostgreSQL)', () => {
       ]);
     });
 
-    it('treats reuse as theft: 401, the whole family is revoked with its reason', async () => {
+    it('treats reuse as theft: 401, the whole family is revoked (reason stays UNSPECIFIED, no reuse is asserted)', async () => {
       const user = await newStudent();
       const first = await signIn(a, user);
       const second = (await refresh(a, first.refreshToken)).body as LoginBody;
@@ -641,7 +643,7 @@ describe('authentication service (isolated app, disposable PostgreSQL)', () => {
       const family = await familyOf(first.accessToken);
       expect(family).toMatchObject({
         revoked: true,
-        revoke_reason: 'REUSE_DETECTED',
+        revoke_reason: 'UNSPECIFIED',
       });
     });
 
@@ -1000,8 +1002,11 @@ describe('authentication service (isolated app, disposable PostgreSQL)', () => {
         [user.id],
       );
       const familyId = opaque();
-      const save = storeOf(a).saveRefreshToken(
-        record(user.id, { sid: opaque(), sv: 1 }, { familyId }),
+      const sid = opaque();
+      const save = withNewSession({ userId: user.id, sid, sv: 1 }, () =>
+        storeOf(a).saveRefreshToken(
+          record(user.id, { sid, sv: 1 }, { familyId }),
+        ),
       );
       const outcome = save.then(
         () => 'saved',
@@ -1101,7 +1106,9 @@ describe('authentication service (isolated app, disposable PostgreSQL)', () => {
         }),
       ).rejects.toBeInstanceOf(RefreshTokenRecordError);
       await expect(
-        store.saveRefreshToken(record(user.id, { sid, sv: 99 })),
+        withNewSession({ userId: user.id, sid, sv: 99 }, () =>
+          store.saveRefreshToken(record(user.id, { sid, sv: 99 })),
+        ),
       ).rejects.toBeInstanceOf(SessionNotCreatableError);
       await expect(
         store.saveRefreshToken(record('not-a-uuid', { sid, sv: 1 })),
@@ -1140,6 +1147,239 @@ describe('authentication service (isolated app, disposable PostgreSQL)', () => {
       await expect(
         store.saveRefreshToken({ ...base, familyExpiresAt, userId: other.id }),
       ).rejects.toBeInstanceOf(RefreshTokenRecordError);
+    });
+
+    const waitForBlockedBackend = async (): Promise<void> => {
+      for (let i = 0; i < 100; i += 1) {
+        const blocked = await sql.query(
+          `SELECT 1 FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+        );
+        if (blocked.rowCount) return;
+        await sleep(50);
+      }
+      throw new Error('no backend ever blocked on a lock');
+    };
+    const changePasswordRequest = (
+      app: TestApp,
+      token: string,
+      currentPassword: string,
+      newPassword = NEW_PASSWORD,
+    ) =>
+      api(app, 'post', '/auth/change-password', token)
+        .send({ currentPassword, newPassword })
+        .then((res) => res);
+
+    it('does not consume a token that expired while the call waited for its locks', async () => {
+      const user = await newStudent();
+      const session = await signIn(a, user);
+      const family = await familyOf(session.accessToken);
+      const lock = await holdLock(
+        [`SELECT id FROM auth_session_families WHERE id = $1 FOR UPDATE`],
+        [family.id],
+      );
+      const consumed = storeOf(b).markRefreshTokenUsed(
+        digest(session.refreshToken),
+        clock.now(),
+      );
+      expect(await pending(consumed)).toBe(true);
+      // Past the token's 24 h expiry but well inside the 7 day family lifetime.
+      clock.advance(25 * 60 * MINUTE);
+      await lock.commit();
+      expect(await consumed).toBe(false);
+      const token = await sql.query<{ used: boolean }>(
+        `SELECT used_at IS NOT NULL AS used FROM auth_refresh_tokens WHERE id = $1`,
+        [digest(session.refreshToken)],
+      );
+      expect(token.rows[0].used).toBe(false);
+      expect((await familyOf(session.accessToken)).revoked).toBe(false);
+    });
+
+    it('never creates a family from a successor, even one saved within seconds of issuance', async () => {
+      const user = await newStudent();
+      const store = storeOf(a);
+      const sid = opaque();
+      const familyId = opaque();
+      // createdAt is 1 ms after "issuance": the shape of a genuine first token.
+      const successor = record(user.id, { sid, sv: 1 }, { familyId });
+      await expect(store.saveRefreshToken(successor)).rejects.toBeInstanceOf(
+        RefreshTokenRecordError,
+      );
+      // A grant for another session or user does not authorize this record.
+      for (const grant of [
+        { userId: user.id, sid: opaque(), sv: 1 },
+        { userId: (await newStudent()).id, sid, sv: 1 },
+        { userId: user.id, sid, sv: 2 },
+      ]) {
+        await expect(
+          withNewSession(grant, () => store.saveRefreshToken(successor)),
+        ).rejects.toBeInstanceOf(RefreshTokenRecordError);
+      }
+      const none = await sql.query(
+        `SELECT 1 FROM auth_session_families WHERE id = $1`,
+        [familyId],
+      );
+      expect(none.rowCount).toBe(0);
+      // The login flow's own grant still creates it.
+      await withNewSession({ userId: user.id, sid, sv: 1 }, () =>
+        store.saveRefreshToken(successor),
+      );
+      expect(await store.isRefreshTokenFamilyRevoked(familyId)).toBe(false);
+    });
+
+    it('a failed attempt against an old credential version does not touch the new version’s lockout state', async () => {
+      const user = await newStudent();
+      const session = await signIn(a, user);
+      expect(
+        (await changePasswordRequest(b, session.accessToken, user.password))
+          .status,
+      ).toBe(204);
+      const repository = a.get(AuthRepository);
+      for (let i = 0; i < 6; i += 1) {
+        await repository.recordFailedLogin(user.id, 1, clock.now());
+      }
+      expect(await userRow(user.id)).toMatchObject({
+        failed: 0,
+        locked_ms: null,
+        first_ms: null,
+      });
+      await repository.recordFailedLogin(user.id, 2, clock.now());
+      expect((await userRow(user.id)).failed).toBe(1);
+    });
+
+    it('a login with the old password racing a password change cannot lock the new credentials', async () => {
+      const user = await newStudent();
+      const session = await signIn(a, user);
+      const attempts = Array.from({ length: 6 }, (_, i) =>
+        login([b, c, d][i % 3], user.email, user.password),
+      );
+      const [change] = await Promise.all([
+        changePasswordRequest(a, session.accessToken, user.password),
+        ...attempts,
+      ]);
+      expect(change.status).toBe(204);
+      // Attempts that were verified before the change were counted against
+      // version 1 and discarded; whatever was counted afterwards is genuine,
+      // and the new password still works unless the genuine failures locked it.
+      const row = await userRow(user.id);
+      expect(row.version).toBe(2);
+      if (row.locked_ms === null) {
+        expect((await login(d, user.email, NEW_PASSWORD)).status).toBe(200);
+      }
+    });
+
+    it('a password change waits for an in-flight single-session logout and is then refused', async () => {
+      const user = await newStudent();
+      const session = await signIn(a, user);
+      const family = await familyOf(session.accessToken);
+      const before = await userRow(user.id);
+      const lock = await holdLock(
+        [
+          `UPDATE auth_session_families SET revoked_at = now(), revoke_reason = 'LOGOUT' WHERE id = $1`,
+        ],
+        [family.id],
+      );
+      const change = changePasswordRequest(
+        b,
+        session.accessToken,
+        user.password,
+      );
+      await waitForBlockedBackend();
+      await lock.commit();
+      expect((await change).status).toBe(401);
+      expect(await userRow(user.id)).toEqual(before);
+      expect((await login(c, user.email, user.password)).status).toBe(200);
+      expect((await login(c, user.email, NEW_PASSWORD)).status).toBe(401);
+    });
+
+    it('a password change waits for an in-flight lockout and is then refused without changing anything', async () => {
+      const user = await newStudent();
+      const session = await signIn(a, user);
+      const before = await userRow(user.id);
+      const lock = await holdLock(
+        [
+          `UPDATE users SET failed_login_attempts = 5, first_failed_login_at = now(),
+                            locked_until = now() + interval '15 minutes' WHERE id = $1`,
+        ],
+        [user.id],
+      );
+      const change = changePasswordRequest(
+        b,
+        session.accessToken,
+        user.password,
+      );
+      await waitForBlockedBackend();
+      await lock.commit();
+      expect((await change).status).toBe(403);
+      const after = await userRow(user.id);
+      expect(after.hash).toBe(before.hash);
+      expect(after.version).toBe(1);
+      expect(after.failed).toBe(5);
+    });
+
+    it('a password change from a revoked, expired or foreign family is refused by the repository', async () => {
+      const user = await newStudent();
+      const session = await signIn(a, user);
+      const sid = claimsOf(session.accessToken).sid as string;
+      const repository = a.get(AuthRepository);
+      const hash = (await userRow(user.id)).hash;
+      const change = (userId: string, sessionId: string, at = clock.now()) =>
+        repository.changePassword(userId, sessionId, 1, hash, at);
+      const other = await newStudent();
+      expect(await change(other.id, sid)).toBe('stale');
+      expect(await change(user.id, opaque())).toBe('stale');
+      expect(
+        await change(
+          user.id,
+          sid,
+          new Date(clock.now().getTime() + 8 * 24 * 60 * MINUTE),
+        ),
+      ).toBe('stale');
+      expect((await userRow(user.id)).version).toBe(1);
+    });
+
+    it('accepts any password that satisfies the normalized length policy for both change and login', async () => {
+      // 128 code points after NFKC but 384 UTF-16 units as submitted (decomposed Hangul).
+      const composed = Array.from({ length: 128 }, (_, i) =>
+        String.fromCodePoint(
+          0xac00 + (i % 19) * 588 + ((i * 7) % 21) * 28 + 1 + (i % 27),
+        ),
+      ).join('');
+      const decomposed = composed.normalize('NFD');
+      expect(decomposed.length).toBeGreaterThan(256);
+      expect(Array.from(composed.normalize('NFKC')).length).toBe(128);
+
+      const user = await newStudent();
+      const session = await signIn(a, user);
+      expect(
+        (
+          await changePasswordRequest(
+            b,
+            session.accessToken,
+            user.password,
+            decomposed,
+          )
+        ).status,
+      ).toBe(204);
+      for (const form of [decomposed, composed]) {
+        const res = await login(c, user.email, form);
+        expect(res.status).toBe(200);
+      }
+
+      // Compatibility characters expand: 8 raw characters become 144 code points.
+      const expanding = '\uFDFA'.repeat(8);
+      const again = await signIn(d, {
+        email: user.email,
+        password: decomposed,
+      });
+      const tooLong = await changePasswordRequest(
+        a,
+        again.accessToken,
+        decomposed,
+        expanding,
+      );
+      expect(tooLong.status).toBe(400);
+      expect(JSON.stringify(tooLong.body)).toContain('maxLength');
     });
 
     it('treats missing families and tokens as unusable', async () => {

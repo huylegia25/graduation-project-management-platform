@@ -16,6 +16,7 @@ import {
   normalizePassword,
 } from './password/password-policy.js';
 import { withRevokeReason } from './revoke-reason.js';
+import { withNewSession } from './session-issuance.js';
 import type {
   AuthenticatedUserDto,
   LoginResponseDto,
@@ -66,7 +67,11 @@ export class AuthService {
       );
       if (!eligible || !verified) {
         if (eligible) {
-          await this.repository.recordFailedLogin(subject.id, this.clock());
+          await this.repository.recordFailedLogin(
+            subject.id,
+            subject.sessionVersion,
+            this.clock(),
+          );
         }
         throw this.invalidCredentials();
       }
@@ -83,10 +88,14 @@ export class AuthService {
       }
 
       const sid = randomBytes(16).toString('base64url');
-      const issued = await this.tokens.issue(subject.id, {
-        claims: { sid, sv: subject.sessionVersion },
-        method: 'password',
-      });
+      const issued = await withNewSession(
+        { userId: subject.id, sid, sv: subject.sessionVersion },
+        () =>
+          this.tokens.issue(subject.id, {
+            claims: { sid, sv: subject.sessionVersion },
+            method: 'password',
+          }),
+      );
       return {
         accessToken: issued.accessToken,
         refreshToken: issued.refreshToken,
@@ -111,9 +120,10 @@ export class AuthService {
 
   async refresh(refreshToken: string): Promise<TokenPairDto> {
     try {
-      const pair = await withRevokeReason('REUSE_DETECTED', () =>
-        this.tokens.refresh(refreshToken),
-      );
+      // The package reports a lost consumption, reuse, expiry and a revoked
+      // family alike, so the family's revoke_reason stays UNSPECIFIED: reuse
+      // is never asserted without evidence.
+      const pair = await this.tokens.refresh(refreshToken);
       return this.toPair(pair);
     } catch (error) {
       if (error instanceof AuthenticationError) {
@@ -168,7 +178,11 @@ export class AuthService {
       );
       if (locked || !verified) {
         if (!locked) {
-          await this.repository.recordFailedLogin(subject.id, this.clock());
+          await this.repository.recordFailedLogin(
+            subject.id,
+            subject.sessionVersion,
+            this.clock(),
+          );
         }
         throw new ForbiddenException();
       }
@@ -189,13 +203,17 @@ export class AuthService {
       }
 
       const hash = await this.passwords.hash(newPassword);
-      const changed = await this.repository.changePassword(
+      const outcome = await this.repository.changePassword(
         subject.id,
+        principal.sessionId,
         subject.sessionVersion,
         hash,
         this.clock(),
       );
-      if (!changed) {
+      if (outcome === 'locked') {
+        throw new ForbiddenException();
+      }
+      if (outcome === 'stale') {
         throw new UnauthorizedException();
       }
     } catch (error) {
