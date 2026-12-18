@@ -1,5 +1,24 @@
+import { createRequire } from 'node:module';
 import type { INestApplication } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+
+const require = createRequire(import.meta.url);
+
+/**
+ * @nestjs/swagger serves the UI from a directory computed at runtime, which
+ * Vercel's file tracing cannot follow, so the assets were missing from the
+ * deployed function. These literal require.resolve calls make each required
+ * file visible to the tracer so it is packaged with the function.
+ */
+export function resolveSwaggerUiAssets(): string[] {
+  return [
+    require.resolve('swagger-ui-dist/swagger-ui.css'),
+    require.resolve('swagger-ui-dist/swagger-ui-bundle.js'),
+    require.resolve('swagger-ui-dist/swagger-ui-standalone-preset.js'),
+    require.resolve('swagger-ui-dist/favicon-16x16.png'),
+    require.resolve('swagger-ui-dist/favicon-32x32.png'),
+  ];
+}
 
 export const SWAGGER_PATH = 'docs';
 export const SWAGGER_JSON_PATH = 'docs-json';
@@ -33,6 +52,7 @@ export function setupSwagger(
     return false;
   }
 
+  resolveSwaggerUiAssets();
   const config = new DocumentBuilder()
     .setTitle('Graduation Project Management Platform API')
     .setDescription(

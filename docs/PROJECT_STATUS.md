@@ -271,4 +271,4 @@ See [OPEN_QUESTIONS.md](./OPEN_QUESTIONS.md).
 - Root cause (inferred from code and symptoms; locally the same routes return 200): `@nestjs/swagger` serves these
   files with Express static from the directory returned by `require('swagger-ui-dist/absolute-path.js')()`. That
   is a runtime-computed directory, so Vercel's file tracing packages `absolute-path.js` but not the asset files.
-  Only the dynamically generated init script worked. Fix: D-011. S5 stays pending until the owner verifies Preview.
+  Only the dynamically generated init script worked. Fix attempt 1 (``vercel.json`` includeFiles) failed the API deployment; attempt 2 uses traceable ``require.resolve`` references. See D-011. S5 stays pending until the owner verifies Preview.

@@ -1,4 +1,4 @@
-# Architecture and Project Decisions
+﻿# Architecture and Project Decisions
 
 ## D-001: Linting tooling (approved)
 
@@ -23,7 +23,7 @@
   The root is a private Supabase CA that Node does not trust by default, which caused
   `SELF_SIGNED_CERT_IN_CHAIN`. Supabase documents `verify-full` with the CA downloaded from
   Dashboard > Database Settings > SSL Configuration; node-postgres takes it through `ssl.ca`.
-- The Supabase Root 2021 CA (public, not a secret; SHA-256 `80:70:25:AD:…:E6:CA:FA`, valid until
+- The Supabase Root 2021 CA (public, not a secret; SHA-256 `80:70:25:AD:â€¦:E6:CA:FA`, valid until
   2031-04-26) is embedded in `src/database/supabase-ca.ts`. Its fingerprint was matched against both
   the official Supabase download and the root presented by the pooler. Embedding avoids depending on
   file tracing in the Vercel serverless bundle.
@@ -122,8 +122,9 @@
 - Errors: global filter returns `{statusCode, error, message, path, timestamp}` with static client-safe messages by status (HttpException message strings are not trusted), pathname without query string, and a generic 500. No request ID and no new logging framework. Nest returns 404 (not 405) for unmatched methods.
 - Health 503 bodies and `no-store` are preserved by a controller-scoped filter that passes through only `HealthUnavailableException`.
 
-## D-011: Package Swagger UI assets with the Vercel function (Milestone 1, S5)
+## D-011: Make Swagger UI assets traceable for the Vercel function (Milestone 1, S5)
 
-- `apps/api/vercel.json` adds `functions["src/main.ts"].includeFiles` for only the required `swagger-ui-dist` files (css, the two JS bundles, favicons, `absolute-path.js`, `package.json`). No CDN, no new dependency, no change to the deployment architecture, `main.ts`, or gating.
-- Asset routes are served by the same Nest static middleware, so they are unavailable wherever Swagger is disabled (verified locally with `VERCEL_ENV=production`).
-- The root cause is inferred, not observed in Vercel build output. If assets still return 404 on Preview, the fallback is a build-time copy of the assets into a traced location served through `customSwaggerUiPath` (requires approval).
+- `apps/api/src/config/swagger.ts` calls `resolveSwaggerUiAssets()` (literal `require.resolve` of the required `swagger-ui-dist` files) so Vercel's file tracing packages them. No CDN, no new dependency, no deployment architecture change; gating and `main.ts` are unchanged.
+- A `vercel.json` `functions["src/main.ts"].includeFiles` attempt (commit `9321f46`) was rejected by Vercel (`unused_function`: the pattern matches no function for the detected NestJS entry), so the API Preview deployment failed. It was removed.
+- Asset routes use the same Nest static middleware, so they stay unavailable wherever Swagger is disabled (verified locally with `VERCEL_ENV=production`).
+- The root cause is inferred, not observed in Vercel build output. Fallback if assets still return 404: build-time copy into a traced location served via `customSwaggerUiPath` (requires approval).
