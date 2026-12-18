@@ -1,6 +1,6 @@
 ﻿# Project Status
 
-Last updated: 2026-12-18 (Milestone 1 in progress: S1-S4 completed; S5 implemented, hosted Preview verification pending; `main` at `f3d78c8`)
+Last updated: 2026-12-19 (Milestone 1 in progress: S1-S5 completed; `main` at `f3d78c8`)
 
 ## Summary
 
@@ -9,8 +9,7 @@ Last updated: 2026-12-18 (Milestone 1 in progress: S1-S4 completed; S5 implement
   `cdf2a53d39b4c1835c112486ef103070b8ed9179` (merged 2026-12-12T23:28:03Z UTC). PR #2 (docs) was squash-merged as
   `f3d78c8`. The feature branches have not been deleted.
 - **Milestone 1 (backend foundation and database): IN PROGRESS** on branch `feat/milestone-1-backend-foundation`
-  (draft PR #3, not merged).   S1-S4 are completed (hosted Preview verified by the owner); S5 (API
-    foundation) is implemented and awaits hosted Preview verification. See "Milestone 1" below.
+  (draft PR #3, not merged).     S1-S5 are completed (hosted Preview verified by the owner). See "Milestone 1" below.
 - Production: both Vercel Production deployments were verified manually by the owner against the agreed
   acceptance criteria (passed). Production has no database; `/api/v1/health/db` is intentionally disabled there
   (503 `disabled`) and Production must never connect to Supabase Development.
@@ -100,8 +99,8 @@ Stages are approved one at a time by the owner.
 | S2 | `DatabaseService` on PrismaClient + `PrismaPg`, Preview deployment #1 | **Completed** (commit `9928b56`) |
 | S3 | `workflow_component_definitions` model, migration, and `_prisma_migrations` hardening (approval gate A) | **Completed** (commit `39fbd07`; migrations applied to Supabase Development; hosted Preview verified by the owner) |
 | S4 | Immutable seed (approval gate B) | **COMPLETED** (commit `3f2e76f`; hosted Preview verified by the owner) |
-| S5 | Validation, exception filter, Swagger, Preview #2 | Pending: Swagger UI assets fix awaiting manual Preview verification |
-| S6 | Database integration tests (needs an approved isolation strategy first) | Not started |
+| S5 | Validation, exception filter, Swagger, Preview #2 | **COMPLETED** (implementation `da15f7d`; asset fix `eb201a9`; hosted Preview verified by the owner) |
+| S6 | Database integration tests (embedded PostgreSQL, D-012) | Implemented locally; hosted regression verification pending |
 | S7 | README, `.env.example`, decisions, ERD, final Preview | Not started |
 
 ### S3: migrations applied to Supabase Development (executed and verified by the agent)
@@ -229,6 +228,15 @@ reports, never recorded here), session pooler port 5432 (`DIRECT_URL`) and trans
   (`not_configured` without a database); with `VERCEL_ENV=production` docs are 404 and `/health/db` is `disabled`.
 - Limitations: Swagger UI static assets returned 404 on the first Preview (see "S5 Preview findings"). Whether Preview
   Swagger needs protection beyond Vercel Deployment Protection is recorded as OQ-020.
+### S6: Database integration tests (implemented, hosted regression pending)
+
+- `npm run test:db` (embedded PostgreSQL 17.12, see D-012): 4 files, 27 tests pass, run three times; no leftover
+  `gpmp-pgtest-*` directories or harness `postgres` processes afterwards.
+- Also pass: lint, 95 unit tests, 23 e2e tests, build (no test code or embedded binaries in `dist`),
+  `prisma validate`. `npm audit`: 10 findings, identical to the baseline.
+- No change to the schema, migrations, seed data or Production configuration. Seed adapter extracted unchanged.
+- Remaining: hosted Preview regression check by the owner (no runtime behavior change expected).
+
 ### Preview environment variable issue (resolved by the owner, no code change)
 
 - Symptom: the first hosted integration check failed. Cause: the Preview values of `FRONTEND_URL` (API project) and
@@ -271,4 +279,13 @@ See [OPEN_QUESTIONS.md](./OPEN_QUESTIONS.md).
 - Root cause (inferred from code and symptoms; locally the same routes return 200): `@nestjs/swagger` serves these
   files with Express static from the directory returned by `require('swagger-ui-dist/absolute-path.js')()`. That
   is a runtime-computed directory, so Vercel's file tracing packages `absolute-path.js` but not the asset files.
-  Only the dynamically generated init script worked. Fix attempt 1 (``vercel.json`` includeFiles) failed the API deployment; attempt 2 uses traceable ``require.resolve`` references. See D-011. S5 stays pending until the owner verifies Preview.
+  Only the dynamically generated init script worked. Fix attempt 1 (``vercel.json`` includeFiles) failed the API deployment; attempt 2 uses traceable ``require.resolve`` references and was verified by the owner. See D-011.
+- S5 final hosted verification (owner, commit `eb201a9`): both Previews Ready; `/api/v1/docs` renders with documented
+  endpoints and response schemas; `swagger-ui.css`, `swagger-ui-bundle.js`, `swagger-ui-standalone-preset.js`,
+  `swagger-ui-init.js` and `favicon-32x32.png` all 200; `/api/v1/docs-json` valid OpenAPI; regression checks
+  (root, health, database health, standardized 404, query-string sanitization, strict CORS, Web status page) passed.
+  **S5 COMPLETED.** Verified external behavior: the assets load on Preview after `eb201a9`. Inferred (not observed
+  in Vercel build output): the cause was that file tracing did not package the runtime-resolved asset directory.
+- Housekeeping: `apps/api/vercel.json` (added in `9321f46`, rejected by Vercel) was removed in `eb201a9`. The
+  temporary `.vercel/`, `.env.local` and `apps/api/.gitignore` created by Vercel CLI troubleshooting were
+  untracked and have been deleted; no tracked configuration was removed and nothing generated was committed.

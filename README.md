@@ -57,6 +57,8 @@ npm run dev
 
 ```bash
 cd apps/api && npm run lint && npm test && npm run test:e2e && npm run build
+# Database integration tests: starts a disposable embedded PostgreSQL (no Docker, no Supabase); see D-012
+cd apps/api && npm run test:db
 cd apps/web && npm run lint && npm run build
 ```
 
