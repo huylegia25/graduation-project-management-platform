@@ -19,7 +19,7 @@ export function configureApp(app: INestApplication): void {
     );
   }
 
-  // Credentials are not enabled: authentication is not implemented yet.
+  // Credentials (cookies) stay disabled: bearer tokens travel in the Authorization header.
   app.enableCors({
     origin: origins.length > 0 ? origins : false,
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],

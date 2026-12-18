@@ -6,7 +6,6 @@ import {
   HttpStatus,
   Inject,
   Post,
-  UseGuards,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
@@ -14,11 +13,12 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
+import { CurrentUser } from '@nestjs/authentication';
 import {
-  AuthenticationGuard,
-  CurrentUser,
-  Public,
-} from '@nestjs/authentication';
+  AllowWhenPasswordChangeRequired,
+  Authenticated,
+  PublicRoute,
+} from '../authorization/index.js';
 import type { AuthPrincipal } from './auth.repository.js';
 import { AuthService, toIdentity } from './auth.service.js';
 import {
@@ -34,15 +34,15 @@ import {
  * Thin HTTP layer: validation happens in the global pipe, rules in AuthService.
  * The Cache-Control: no-store header comes from the module's middleware so it
  * also covers parser, validation and guard errors. login, refresh and logout
- * are @Public() so they stay reachable once a global guard is enabled; the
- * routes that need a session carry the guard explicitly.
+ * are explicit public routes; every other route declares an authenticated
+ * policy and is protected by the application-wide guards.
  */
 @ApiTags('auth')
 @Controller('auth')
 export class AuthController {
   constructor(@Inject(AuthService) private readonly auth: AuthService) {}
 
-  @Public()
+  @PublicRoute()
   @Post('login')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Sign in with email and password.' })
@@ -57,7 +57,7 @@ export class AuthController {
     return this.auth.login(body.email, body.password);
   }
 
-  @Public()
+  @PublicRoute()
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -72,7 +72,7 @@ export class AuthController {
     return this.auth.refresh(body.refreshToken);
   }
 
-  @Public()
+  @PublicRoute()
   @Post('logout')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
@@ -84,7 +84,7 @@ export class AuthController {
   }
 
   @Post('logout-all')
-  @UseGuards(AuthenticationGuard)
+  @Authenticated()
   @ApiBearerAuth()
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Invalidate every session of the current user.' })
@@ -95,7 +95,8 @@ export class AuthController {
   }
 
   @Get('me')
-  @UseGuards(AuthenticationGuard)
+  @Authenticated()
+  @AllowWhenPasswordChangeRequired()
   @ApiBearerAuth()
   @ApiOperation({
     summary: 'The authenticated identity, loaded from the database.',
@@ -107,7 +108,8 @@ export class AuthController {
   }
 
   @Post('change-password')
-  @UseGuards(AuthenticationGuard)
+  @Authenticated()
+  @AllowWhenPasswordChangeRequired()
   @ApiBearerAuth()
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({

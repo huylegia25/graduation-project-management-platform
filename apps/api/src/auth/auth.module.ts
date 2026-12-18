@@ -3,7 +3,12 @@ import {
   type MiddlewareConsumer,
   type NestModule,
 } from '@nestjs/common';
-import { AuthenticationModule } from '@nestjs/authentication';
+import { APP_GUARD } from '@nestjs/core';
+import {
+  AuthenticationGuard,
+  AuthenticationModule,
+} from '@nestjs/authentication';
+import { AuthorizationGuard } from '../authorization/authorization.guard.js';
 import { loadAuthConfig } from '../config/auth-config.js';
 import { DatabaseModule } from '../database/database.module.js';
 import { AuthController } from './auth.controller.js';
@@ -16,11 +21,15 @@ import { PasswordService } from './password/password.service.js';
 import { PrismaRefreshTokenStore } from './refresh-token.store.js';
 
 /**
- * Authentication (Milestone 2, S3). It is deliberately not imported by
- * AppModule yet: activating it, the application-wide guard and deny-by-default
- * authorization belong to S4. The configuration is read when the module is
- * built, so a missing or weak AUTH_JWT_* value stops startup (fail closed);
- * the persistent store is the only refresh-token store (no in-memory fallback).
+ * Authentication and authorization (Milestone 2, S3-S4), imported by
+ * AppModule. The configuration is read when the module is built, so a missing
+ * or weak AUTH_JWT_* value stops startup (fail closed); the persistent store
+ * is the only refresh-token store (no in-memory fallback).
+ *
+ * The two application-wide guards are registered here, in this order, exactly
+ * once: AuthenticationGuard (the package's, enabled with globalGuard: false
+ * plus this explicit registration so the order is ours) and then
+ * AuthorizationGuard (deny-by-default). Routes must not add either guard.
  */
 @Module({
   imports: [
@@ -40,6 +49,8 @@ import { PrismaRefreshTokenStore } from './refresh-token.store.js';
   ],
   controllers: [AuthController],
   providers: [
+    { provide: APP_GUARD, useExisting: AuthenticationGuard },
+    { provide: APP_GUARD, useClass: AuthorizationGuard },
     { provide: AUTH_CLOCK, useValue: systemClock },
     AuthRepository,
     PrismaRefreshTokenStore,

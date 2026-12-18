@@ -5,6 +5,7 @@ import {
   ApiServiceUnavailableResponse,
   ApiTags,
 } from '@nestjs/swagger';
+import { PublicRoute } from '../authorization/index.js';
 import { HealthExceptionFilter } from './health-exception.filter.js';
 import {
   ApiHealthResponse,
@@ -19,6 +20,7 @@ import {
 } from './health.service.js';
 
 @ApiTags('health')
+@PublicRoute()
 @Controller('health')
 @UseInterceptors(NoStoreInterceptor)
 @UseFilters(HealthExceptionFilter)

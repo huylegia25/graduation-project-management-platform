@@ -78,11 +78,12 @@ cd apps/web && npm run lint && npm run build
 ## Authentication (Milestone 2, in progress)
 
 The authentication module (`apps/api/src/auth`: login, refresh, logout, logout-all, me, change-password under
-`/api/v1/auth`, persistent refresh-token store, password policy) is implemented and tested on a disposable
-PostgreSQL, but it is **not yet active** in the running API: `AppModule` does not import it until S4. Endpoint
-contracts and design: D-013 to D-015 in [docs/DECISIONS.md](./docs/DECISIONS.md). When activated it requires
-`AUTH_JWT_SECRET` (Secret), `AUTH_JWT_ISSUER` and `AUTH_JWT_AUDIENCE` (Config) and fails closed without them. Never
-commit real values.
+`/api/v1/auth`, persistent refresh-token store, password policy) is **active in `AppModule`** (S4, local). The
+`AuthenticationGuard` and a deny-by-default `AuthorizationGuard` are global: a route without an explicit policy
+(`@PublicRoute()`, `@Authenticated()` or `@Roles(...)`) is denied. Design, route matrix and tenant rules: D-013 to
+D-016 in [docs/DECISIONS.md](./docs/DECISIONS.md). The API **requires**
+`AUTH_JWT_SECRET` (Secret), `AUTH_JWT_ISSUER` and `AUTH_JWT_AUDIENCE` (Config) in every environment, including
+Production, and refuses to start without them. Never commit real values.
 
 ## API documentation (Swagger)
 

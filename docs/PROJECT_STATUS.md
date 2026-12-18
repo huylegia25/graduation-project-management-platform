@@ -1,6 +1,6 @@
 ﻿# Project Status
 
-Last updated: 2026-12-19 (Milestone 2 in progress: S3 authentication services implemented locally and not activated; S2-A and S2-B completed)
+Last updated: 2026-12-19 (Milestone 2 in progress: S4 global authentication/RBAC/tenant foundation implemented locally; S3 local; S2-A and S2-B completed)
 
 ## Summary
 
@@ -439,6 +439,21 @@ Milestone 2 is the next milestone and has NOT STARTED.
 - Still open: owner confirmation of the five S3 decisions in D-015, S4 (activation, global guard, deny-by-default,
   `must_change_password` enforcement, bootstrap, Swagger bearer docs), per-environment JWT secrets, hosted scrypt
   verification, Vercel WAF/rate limiting, Production database readiness, the purge job, OQ-014.
+
+### Milestone 2, S4: global authentication, RBAC and tenant authorization (implemented locally; not pushed)
+
+- Scope: `AuthModule` is imported by `AppModule`; the package `AuthenticationGuard` and the new deny-by-default
+  `AuthorizationGuard` are the only global guards (registered once, in that order, in `AuthModule`); explicit policy
+  decorators; `must_change_password` enforcement; tenant helpers. Policy conventions, route matrix and tenant rules:
+  [DECISIONS.md](./DECISIONS.md) D-016. No migration, dependency change, hosted database, secret, Vercel setting,
+  bootstrap CLI or frontend.
+- Results (agent-executed, disposable embedded PostgreSQL only): lint 0; 134 unit (+13 guard/tenant); 23 e2e;
+  130 database integration (+18 in `test/db/authorization.db-spec.ts`); `npm run build` and `prisma validate` pass.
+- Before any deployment: Preview needs `AUTH_JWT_SECRET` (Secret), `AUTH_JWT_ISSUER`, `AUTH_JWT_AUDIENCE` (Config)
+  in addition to the existing variables; without them the API refuses to start. Production needs them too, even
+  without a database. Not pushed; no hosted verification.
+- Still open: bootstrap CLI, hosted scrypt/Supavisor verification, WAF/rate limiting, Production DB readiness,
+  purge job, OQ-014, owner decisions listed in D-016.
 
 ## Blockers and open items
 
