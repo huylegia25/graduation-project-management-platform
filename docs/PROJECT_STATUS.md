@@ -1,6 +1,6 @@
 ﻿# Project Status
 
-Last updated: 2026-12-19 (Milestone 1 COMPLETED: PR #3 squash-merged as `a0e51f8`; Production manually verified by the owner; Milestone 2 NOT STARTED)
+Last updated: 2026-12-19 (Milestone 2 in progress: S2-A and S2-B completed, authentication migration applied to Supabase Development only)
 
 ## Summary
 
@@ -15,10 +15,11 @@ Last updated: 2026-12-19 (Milestone 1 COMPLETED: PR #3 squash-merged as `a0e51f8
   `feat/milestone-2-authentication`. S0 (compatibility validation of `@nestjs/authentication@1.0.0`) accepted by the
   owner; decisions in [DECISIONS.md](./DECISIONS.md) D-013 and D-014. **S1 (dependency and configuration)** is
   committed (`e3174b0`), pushed, and in Draft PR #5 (both Vercel Preview deployments succeeded). **S2-A
-  (authentication schema, local only, not pushed)**: migration `20261216120000_create_authentication_tables`
-  (`universities`, `users`, `auth_session_families`, `auth_refresh_tokens`, with `session_version`), verified only
-  on disposable embedded PostgreSQL; it has NOT been applied to Supabase Development or Production. The
-  authentication module, guard, stores and endpoints are NOT active (S3/S4).
+    (authentication schema) COMPLETED** (`23aad46`) and **S2-B (hosted Development migration) COMPLETED**:
+    migration `20261216120000_create_authentication_tables` (`universities`, `users`, `auth_session_families`,
+    `auth_refresh_tokens`, with `session_version`) was applied to Supabase Development only (see "S2-B" below). It
+    has NOT been applied to Production, which still has no database. The authentication module, guard, stores and
+    endpoints are NOT active (S3/S4).
 - Production: both Vercel Production deployments were verified manually by the owner against the agreed
   acceptance criteria (passed). Production has no database; `/api/v1/health/db` is intentionally disabled there
   (503 `disabled`) and Production must never connect to Supabase Development.
@@ -382,9 +383,35 @@ Milestone 2 is the next milestone and has NOT STARTED.
 ## Database and migrations
 
 - Supabase Development project: `graduation-platform-dev` (connectivity verified with `SELECT 1` only).
-- Prisma 7.10.1 is configured; `apps/api/prisma/schema.prisma` has one model, `WorkflowComponentDefinition`.
-  Two migrations are applied to Supabase Development (see "S3: migrations applied") and four predefined component
-  definitions are seeded there. Production has no database and no migrations or seeds were run there.
+- Prisma 7.10.1 is configured; `apps/api/prisma/schema.prisma` has `WorkflowComponentDefinition` plus the
+  authentication models (`University`, `User`, `AuthSessionFamily`, `AuthRefreshToken`, enum `UserRole`).
+  Three migrations are applied to Supabase Development (see "S3: migrations applied" and "S2-B") and four
+  predefined component definitions are seeded there. Production has no database and no migrations or seeds were
+  run there.
+
+### Milestone 2, S2-B: authentication migration applied to Supabase Development (executed by the agent)
+
+- Approved by the owner for Supabase Development only. Migration `20261216120000_create_authentication_tables`,
+  SHA-256 `785d97e178867f5cd456d4c7520fa36daef2b2e411beda340c2817157056eb8c` (the stored Prisma checksum matches).
+  Applied once with `prisma migrate deploy` over `DIRECT_URL` (session pooler, port 5432, strict TLS). No
+  `migrate dev`, `db push`, reset, `migrate resolve`, seed or manual repair. The SQL file is unchanged; the
+  migrations directory already carries `.gitattributes` (`* text eol=lf`), so no line-ending change was needed.
+- Preflight (read-only, target `bmyr...dsbp`, masked): both URLs on the same pooler host and project, ports 5432 and
+  6543, TLS 1.3 with a verified certificate, PostgreSQL 17.12, schema `public`, tables owned by `postgres`
+  (non-superuser, BYPASSRLS), both earlier migrations finished with matching checksums, exactly one pending
+  migration, catalog = 4 rows (fingerprint recorded before and after: identical).
+- Post-checks (read-only): `migrate status` up to date; `migrate diff` datasource to schema reports no difference;
+  enum `user_role` has the four roles; 36 columns, 13 indexes, 25 constraints (4 PK, 3 FK all RESTRICT, 18 CHECK),
+  6 triggers enabled; RLS enabled on all six public tables with no policies; no grants for PUBLIC, `anon`,
+  `authenticated` or `service_role` on the four new tables or the six new functions; the pre-existing protections
+  of `_prisma_migrations` and `workflow_component_definitions` are unchanged; all four new tables are empty; the
+  runtime connection (transaction pooler, strict TLS) reads them; no test data was inserted.
+- Retention policy (owner-approved): retain used refresh tokens and revoked or expired session families until the
+  family expiration plus 30 days. The purge job is NOT implemented and needs its own reviewed migration (triggers
+  currently block updates to `revoked_at`, and RESTRICT FKs require deleting tokens before families).
+- Still pending (S3 and later): the real Prisma store with the official contract suite and race tests (see D-014),
+  JWT secrets, Platform Admin bootstrap, endpoints and guards, the Production database decision (pre-merge gate),
+  OQ-014 (open), WAF and rate limiting.
 
 ## Blockers and open items
 

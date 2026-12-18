@@ -85,7 +85,7 @@ any unknown environment (D-010, D-011).
 ## Database migrations and seed
 
 Prisma 7 is pinned (`prisma.config.ts` reads `DIRECT_URL`, with strict TLS for non-loopback hosts). The
-schema history is in `apps/api/prisma/migrations` (two migrations). Migrations and seeds are **never run
+schema history is in `apps/api/prisma/migrations` (three migrations; the third creates the authentication tables). Migrations and seeds are **never run
 automatically** (not by the build, a deployment, or the application) and require explicit owner approval.
 
 ```bash
