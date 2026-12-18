@@ -1,4 +1,4 @@
-﻿# Architecture and Project Decisions
+# Architecture and Project Decisions
 
 ## D-001: Linting tooling (approved)
 
@@ -143,7 +143,7 @@
 ## D-013: Milestone 2 authentication decisions accepted after S0 validation (Milestone 2, S1)
 
 - Library: exactly `@nestjs/authentication@1.0.0` (pinned, no range) with its scrypt `PasswordHasher`. `@nestjs/jwt` and other authentication frameworks are not used unless separately justified and approved. Supabase Auth is not used.
-- Token transport: access and refresh tokens are kept in browser memory only, with single-flight refresh. No localStorage, sessionStorage, persistent cookies or reverse proxy in Milestone 2. A reload therefore ends the session (accepted limitation). A same-origin proxy with HttpOnly cookies or a same-site custom domain are future options.
+- Token transport: access and refresh tokens are kept in browser memory only, with single-flight refresh. No localStorage, sessionStorage, persistent cookies or reverse proxy in Milestone 2. A reload discards the in-memory credentials, so the browser can no longer present them and the user must sign in again (accepted limitation). A reload does NOT revoke anything on the server: the session family and its refresh tokens stay valid until they expire (24 hours per token, 7 days per family) or are revoked by logout, logout-all, a password change or deactivation. Explicit logout is the only way a user ends a session server-side. A same-origin proxy with HttpOnly cookies or a same-site custom domain are future options.
 - Lifetimes: access 15 minutes, refresh 24 hours, absolute session 7 days (constants in `src/config/auth-config.ts`, not environment-configurable).
 - JWT: HS256 pinned, explicit issuer and audience, a separate signing secret per environment. Variables: `AUTH_JWT_SECRET` (Secret), `AUTH_JWT_ISSUER` and `AUTH_JWT_AUDIENCE` (Config). `loadAuthConfig()` rejects missing, whitespace-containing, under-32-byte, low-diversity or placeholder-like secrets; errors name variables only, never values. The Production secret is configured manually by the owner before the Milestone 2 merge; Production database readiness is reviewed at the pre-merge gate.
 - Lockout: 5 failed attempts within 15 minutes, then a 15-minute lockout (atomic counters in the database).
@@ -161,3 +161,43 @@
 - Never use an in-memory authentication store in a hosted environment.
 - Vercel WAF rate limiting is deferred until the subscription plan and rule limits are confirmed; nothing is purchased or upgraded.
 - `@nestjs/mau` is not removed in S1. OQ-014 stays open; the `effect` advisory (via `prisma` -> `@prisma/config`, a devDependency) has not been checked against an actual deployment bundle and must not be described as absent from the deployed runtime.
+
+## D-014: Authentication schema, session versioning and database security (Milestone 2, S2-A)
+
+Status: implemented locally and verified only on disposable embedded PostgreSQL; not applied to any hosted database. Migration `20261216120000_create_authentication_tables`.
+
+**Tables (exactly four):** `universities`, `users`, `auth_session_families`, `auth_refresh_tokens`. No academic, workflow, audit-log or other Milestone 3+ tables.
+
+**Tenant identity (PostgreSQL-enforced):** `user_role` enum (four roles); CHECK `(role = 'PLATFORM_ADMIN') = (university_id IS NULL)`; globally unique `users.email` and `universities.code`, both CHECKed as already normalized (trimmed, lower case; the application normalizes the same way before writing); `users.university_id` FK `RESTRICT`. Accounts and universities are deactivated, never deleted (`is_active`). PLATFORM_ADMIN gets no implicit access to tenant academic data; that is a service-level rule.
+
+**Session versioning.** `users.session_version` is a monotonic integer starting at 1 (CHECK >= 1). A session family stores the version current at login (`auth_session_families.session_version`, immutable). A family is *usable* only while ALL hold, evaluated from database state on every authenticated request and every refresh (never from token claims): `revoked_at IS NULL`, `now() < expires_at`, `family.session_version = users.session_version`, `users.is_active`, and the user's university (if any) is active. Raising the user's version therefore invalidates every family at once without enumerating them; `revoked_at` is still written for evidence and per-family logout. Second-resolution JWT `iat`/`session_valid_after` is not used. The `sid` access-token claim equals `auth_session_families.session_id`; the access token carries no authority beyond identifying the session.
+
+**Database triggers (defense in depth, not a substitute for service logic):**
+- `users`: `session_version` can never decrease; changing `password_hash`, `role`, `university_id`, or deactivating requires raising `session_version` in the same UPDATE (a service that forgets to end sessions fails).
+- `universities`: deactivating raises `session_version` of all its users in the same transaction.
+- `auth_session_families` insert: locks the user row `FOR SHARE` and requires an active user and university and `session_version` equal to the user's current one. Updates may only set `revoked_at`/`revoke_reason`, which are write-once.
+- `auth_refresh_tokens`: `expires_at` must not exceed the family's; only `used_at` may change, once.
+
+**Package contract mapping (`@nestjs/authentication@1.0.0`).** `RefreshTokenRecord` fields map as: `id` (SHA-256 base64url digest, never the token) -> `auth_refresh_tokens.id`; `familyId` -> `auth_session_families.id` (string, 16-64 URL-safe chars; the package generates 22-char base64url); `userId` and `familyExpiresAt` are read through the family (no redundant ownership or expiry columns on tokens); `claims` -> `auth_refresh_tokens.claims` (jsonb, per token, because the package lets a refresh replace them); `usedAt` -> `used_at`. Optional fields must be returned as `undefined`, not `null`. The family row cannot be created by the package (it never calls the store with a family): the S3 store creates it on the first `saveRefreshToken` of an unknown family from `userId`, `familyExpiresAt`, `createdAt`, and the `sid` and expected user session version (`sv`) that the login flow puts in the token claims.
+
+**Requirements for the S3 store (transactional boundaries):**
+1. `markRefreshTokenUsed`: one conditional `UPDATE ... SET used_at WHERE id = $1 AND used_at IS NULL AND <family usable>` (join family and user as above); returns true only for the winner. A refresh of a revoked or obsolete family therefore cannot succeed even with a token saved concurrently.
+2. `saveRefreshToken`: single transaction; insert the family if missing (trigger locks the user row and validates active state and version), verify the existing family belongs to `record.userId`, insert the token. A token saved for a revoked family is accepted (the package saves the successor before spending the old token) but is unusable because usability is decided by the family.
+3. `revokeRefreshTokenFamily`: idempotent `UPDATE ... SET revoked_at = now(), revoke_reason = ... WHERE id = $1 AND revoked_at IS NULL`; works for families whose later tokens arrive afterwards.
+4. `revokeUserRefreshTokens` (logout-all), password change, user deactivation: ONE transaction that raises `users.session_version` and sets `revoked_at` on the user's open families. The user-row update takes the row lock that serializes against concurrent family creation.
+5. Authenticated requests load user + university + family by `sid` in one query and compare versions; any mismatch is a 401 without detail.
+
+**Concrete races covered by the design (the first two and the token CAS are executed by the database tests):**
+- *Login vs logout-all/password change:* family insert and version bump lock the same user row. Bump first: the insert fails the version check. Insert first: the bump waits, commits, and the family is obsolete (version lower than the user's).
+- *Refresh vs logout-all/deactivation:* the successor may be saved, but `markRefreshTokenUsed` requires a usable family and matching version, so the new pair is never issued as valid; requests with the new access token fail the sid/version check.
+- *Parallel refresh with the same token:* the conditional `UPDATE` has exactly one winner; the losers get `reused` and the family is revoked (package behavior).
+- *Refresh vs logout:* `revoked_at` is checked in the same conditional write as the consumption.
+- *University deactivation vs login or refresh:* deactivation raises all user versions in its transaction and the family insert/usable checks include the university's state.
+
+**Database security.** All four tables: RLS enabled (not forced), no policies, `REVOKE ALL` from PUBLIC, `anon`, `authenticated` AND `service_role` (stricter than the catalog table, D-008), and the same for the six trigger functions. No Data API exposure and no client-facing policies are introduced. The backend connects with the table-owning role (Supabase `postgres` or the migration owner), which is not subject to RLS (RLS is not forced) and keeps full privileges: PostgreSQL has no row-level protection against that role, so all tenant isolation of application queries comes from explicit tenant scope in backend services (derived from the authenticated user, not from client input). The database guarantees the invariants above (role/university consistency, version monotonicity, family binding); the backend adds per-query tenant filters, role checks and cross-tenant relation validation. If the real backend role differs from the owner or has BYPASSRLS, it must be verified at the S3 hosted gate.
+
+**Referential actions.** Every FK is `ON DELETE RESTRICT ON UPDATE RESTRICT`: users and sessions are never cascaded away, so revocation and reuse evidence is retained until an explicit, reviewed purge policy exists (`EXPIRED_PURGE` is reserved as a reason, nothing purges yet).
+
+**Lockout and must_change_password.** The `users` table holds `failed_login_attempts`, `first_failed_login_at`, `locked_until` (CHECK: attempts > 0 requires `first_failed_login_at`), updated atomically by the login service in S4. `must_change_password` and `password_changed_at` are stored now; the flag is enforced in S4/S5 by a global guard that blocks every route except change-password, logout and `me` while it is true. It must not be shipped without that guard.
+
+**Known limitations / risks:** `lower()` follows the database collation, so non-ASCII email case folding must be normalized identically in the application; triggers add a small cost per write and are not a replacement for service logic; refresh-token and family rows grow without a purge job (retention policy undecided); the backend-role/RLS behavior on Supabase is verified only locally; the real store must still pass the package contract suite (S3) with a test-only adapter that provisions the users and families the suite invents.

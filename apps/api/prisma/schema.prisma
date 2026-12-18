@@ -1,4 +1,5 @@
 // Milestone 1 / S3: Prisma infrastructure plus the workflow component catalog table.
+// Milestone 2 / S2-A: authentication tables (universities, users, session families, refresh tokens).
 // Other models are added in later milestones.
 // The connection URL is not part of the schema; prisma.config.ts supplies it
 // to the CLI and the runtime passes a driver adapter to PrismaClient.
@@ -34,4 +35,110 @@ model WorkflowComponentDefinition {
 
   @@unique([key, version], map: "workflow_component_definitions_key_version_key")
   @@map("workflow_component_definitions")
+}
+
+// ---------------------------------------------------------------------------
+// Milestone 2 / S2-A: authentication foundation (D-014).
+//
+// Only what authentication needs. Administrative fields and tables belong to
+// Milestone 3. CHECK constraints, triggers, row level security, and privilege
+// restrictions live only in the migration SQL.
+// ---------------------------------------------------------------------------
+
+enum UserRole {
+  PLATFORM_ADMIN
+  UNIVERSITY_ADMIN
+  LECTURER
+  STUDENT
+
+  @@map("user_role")
+}
+
+// Tenant root. `code` is stored normalized (lower case, trimmed; CHECK-enforced).
+model University {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code      String   @db.VarChar(64)
+  name      String   @db.VarChar(255)
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  users User[]
+
+  @@unique([code], map: "universities_code_key")
+  @@map("universities")
+}
+
+// A PLATFORM_ADMIN has no university; every other role has exactly one
+// (CHECK-enforced). `email` is stored normalized (lower case, trimmed).
+// `sessionVersion` is monotonic: it is bumped whenever existing sessions must stop
+// working, and a trigger forbids lowering it or changing credentials, role,
+// university, or active state without raising it.
+model User {
+  id                  String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  universityId        String?   @map("university_id") @db.Uuid
+  role                UserRole
+  email               String    @db.VarChar(254)
+  fullName            String    @map("full_name") @db.VarChar(255)
+  passwordHash        String    @map("password_hash") @db.VarChar(512)
+  isActive            Boolean   @default(true) @map("is_active")
+  mustChangePassword  Boolean   @default(false) @map("must_change_password")
+  sessionVersion      Int       @default(1) @map("session_version")
+  passwordChangedAt   DateTime? @map("password_changed_at") @db.Timestamptz(3)
+  failedLoginAttempts Int       @default(0) @map("failed_login_attempts")
+  firstFailedLoginAt  DateTime? @map("first_failed_login_at") @db.Timestamptz(3)
+  lockedUntil         DateTime? @map("locked_until") @db.Timestamptz(3)
+  lastLoginAt         DateTime? @map("last_login_at") @db.Timestamptz(3)
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  university      University?          @relation(fields: [universityId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  sessionFamilies AuthSessionFamily[]
+
+  @@unique([email], map: "users_email_key")
+  @@index([universityId, role], map: "users_university_id_role_idx")
+  @@index([universityId, isActive], map: "users_university_id_is_active_idx")
+  @@map("users")
+}
+
+// One login session (a refresh-token family). `id` is the package's family id and
+// `sessionId` is the `sid` access-token claim. `sessionVersion` is the user's
+// version at login; a family is usable only while it equals users.session_version.
+// A family is never deleted and revoked_at is write-once, so revocation evidence is
+// retained until an explicit purge policy exists.
+model AuthSessionFamily {
+  id             String    @id @db.VarChar(64)
+  userId         String    @map("user_id") @db.Uuid
+  sessionId      String    @map("session_id") @db.VarChar(64)
+  sessionVersion Int       @map("session_version")
+  createdAt      DateTime  @map("created_at") @db.Timestamptz(3)
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(3)
+  revokeReason   String?   @map("revoke_reason") @db.VarChar(32)
+
+  user   User               @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  tokens AuthRefreshToken[]
+
+  @@unique([sessionId], map: "auth_session_families_session_id_key")
+  @@index([userId], map: "auth_session_families_user_id_idx")
+  @@index([expiresAt], map: "auth_session_families_expires_at_idx")
+  @@map("auth_session_families")
+}
+
+// Refresh tokens are stored only as the package's SHA-256 id, never in plaintext.
+// There is deliberately no user_id or family expiry column: both are read through
+// the family, so they cannot disagree with it.
+model AuthRefreshToken {
+  id        String    @id @db.VarChar(64)
+  familyId  String    @map("family_id") @db.VarChar(64)
+  claims    Json?     @db.JsonB
+  createdAt DateTime  @map("created_at") @db.Timestamptz(3)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+
+  family AuthSessionFamily @relation(fields: [familyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([familyId], map: "auth_refresh_tokens_family_id_idx")
+  @@index([expiresAt], map: "auth_refresh_tokens_expires_at_idx")
+  @@map("auth_refresh_tokens")
 }

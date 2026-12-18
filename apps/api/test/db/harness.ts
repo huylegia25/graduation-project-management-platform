@@ -188,6 +188,7 @@ export async function createTestDatabase(): Promise<TestDatabase> {
 export const MIGRATION_1 =
   '20261214163500_create_workflow_component_definitions';
 export const MIGRATION_2 = '20261215164500_secure_prisma_migrations_table';
+export const MIGRATION_3 = '20261216120000_create_authentication_tables';
 
 export function migrationDirectories(): string[] {
   return readdirSync(MIGRATIONS_DIR, { withFileTypes: true })

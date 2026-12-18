@@ -13,10 +13,12 @@ Last updated: 2026-12-19 (Milestone 1 COMPLETED: PR #3 squash-merged as `a0e51f8
   owner. The feature branch has not been deleted. See "Milestone 1" below.
 - **Milestone 2 (authentication and tenant authorization): IN PROGRESS** on branch
   `feat/milestone-2-authentication`. S0 (compatibility validation of `@nestjs/authentication@1.0.0`) accepted by the
-  owner; decisions in [DECISIONS.md](./DECISIONS.md) D-013. **S1 (dependency and configuration) implemented locally,
-  not pushed**: exact dependency `@nestjs/authentication@1.0.0` and the validated JWT configuration loader
-  (`src/config/auth-config.ts`). The authentication module, guard and endpoints are NOT active; no schema, migration
-  or database change. S2 not started.
+  owner; decisions in [DECISIONS.md](./DECISIONS.md) D-013 and D-014. **S1 (dependency and configuration)** is
+  committed (`e3174b0`), pushed, and in Draft PR #5 (both Vercel Preview deployments succeeded). **S2-A
+  (authentication schema, local only, not pushed)**: migration `20261216120000_create_authentication_tables`
+  (`universities`, `users`, `auth_session_families`, `auth_refresh_tokens`, with `session_version`), verified only
+  on disposable embedded PostgreSQL; it has NOT been applied to Supabase Development or Production. The
+  authentication module, guard, stores and endpoints are NOT active (S3/S4).
 - Production: both Vercel Production deployments were verified manually by the owner against the agreed
   acceptance criteria (passed). Production has no database; `/api/v1/health/db` is intentionally disabled there
   (503 `disabled`) and Production must never connect to Supabase Development.

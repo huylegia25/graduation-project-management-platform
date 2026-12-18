@@ -1,14 +1,89 @@
-# Database ERD (implemented schema, Milestone 1)
+# Database ERD (Milestone 1 catalog plus Milestone 2 S2-A authentication schema)
 
-This document describes only what exists in `apps/api/prisma/schema.prisma` and the two migrations in
-`apps/api/prisma/migrations`. No other tables or relationships are implemented. Later milestones add more
-entities (see AGENTS.md section 10); they are intentionally not drawn here.
+This document describes only what exists in `apps/api/prisma/schema.prisma` and the three migrations in
+`apps/api/prisma/migrations`. The S2-A migration is verified on disposable embedded PostgreSQL only and is NOT
+applied to Supabase Development or Production. Later milestones add more entities (see AGENTS.md section 10);
+they are intentionally not drawn here.
 
 Sources: [schema.prisma](../../apps/api/prisma/schema.prisma),
-`20261214163500_create_workflow_component_definitions`, `20261215164500_secure_prisma_migrations_table`;
-verified by `npm run test:db` (D-008, D-012).
+`20261214163500_create_workflow_component_definitions`, `20261215164500_secure_prisma_migrations_table`,
+`20261216120000_create_authentication_tables`; verified by `npm run test:db` (D-008, D-012, D-014).
 
-## Entity diagram
+## Authentication entities (Milestone 2, S2-A, D-014)
+
+```mermaid
+erDiagram
+    universities ||--o{ users : "university_id (RESTRICT)"
+    users ||--o{ auth_session_families : "user_id (RESTRICT)"
+    auth_session_families ||--o{ auth_refresh_tokens : "family_id (RESTRICT)"
+    universities {
+        uuid id PK
+        varchar_64 code "UK, normalized"
+        varchar_255 name
+        boolean is_active "default true"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    users {
+        uuid id PK
+        uuid university_id FK "NULL only for PLATFORM_ADMIN"
+        user_role role
+        varchar_254 email "UK, normalized"
+        varchar_255 full_name
+        varchar_512 password_hash
+        boolean is_active "default true"
+        boolean must_change_password "default false"
+        int session_version "monotonic, default 1"
+        timestamptz password_changed_at "NULL"
+        int failed_login_attempts "default 0"
+        timestamptz first_failed_login_at "NULL"
+        timestamptz locked_until "NULL"
+        timestamptz last_login_at "NULL"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    auth_session_families {
+        varchar_64 id PK "package familyId"
+        uuid user_id FK
+        varchar_64 session_id "UK, the sid claim"
+        int session_version "user version at login"
+        timestamptz created_at
+        timestamptz expires_at "at most 7 days after created_at"
+        timestamptz revoked_at "NULL, write-once"
+        varchar_32 revoke_reason "NULL, write-once"
+    }
+    auth_refresh_tokens {
+        varchar_64 id PK "SHA-256 base64url digest"
+        varchar_64 family_id FK
+        jsonb claims "NULL"
+        timestamptz created_at
+        timestamptz expires_at
+        timestamptz used_at "NULL, write-once"
+    }
+```
+
+Constraints, triggers, RLS and privileges are in the migration SQL (Prisma cannot express them):
+
+- `user_role` enum: `PLATFORM_ADMIN`, `UNIVERSITY_ADMIN`, `LECTURER`, `STUDENT`.
+- CHECK `users_role_university_check`: `(role = 'PLATFORM_ADMIN') = (university_id IS NULL)`.
+- CHECK `users_email_normalized_check` (`email = lower(btrim(email))`, one `@`, no whitespace),
+  `universities_code_format_check` (`^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$`), non-blank names, password hash length,
+  `session_version >= 1`, `failed_login_attempts >= 0` and `> 0` requires `first_failed_login_at`.
+- CHECK on families: id/session id format, `expires_at > created_at` and `<= created_at + 7 days`, revocation fields
+  set together with a closed list of reasons. CHECK on tokens: id format, `claims` is an object, `expires_at > created_at`,
+  `used_at >= created_at`.
+- Indexes: `users(university_id, role)`, `users(university_id, is_active)`, `auth_session_families(user_id)`,
+  `(expires_at)`, `auth_refresh_tokens(family_id)`, `(expires_at)`.
+- Tokens have no `user_id` or family-expiry column: both are read through the family, so they cannot disagree.
+- Triggers: monotonic `session_version` with a mandatory bump on credential, role, university or deactivation
+  changes; university deactivation bumps its users; families are created only for an active user and university
+  at the user's current version (user row locked `FOR SHARE`); family `revoked_at` and token `used_at` are
+  write-once; a token cannot outlive its family.
+- RLS enabled (not forced), no policies, and `REVOKE ALL` from PUBLIC, `anon`, `authenticated` and `service_role`
+  on all four tables and the six trigger functions. The owner role (used by the backend) keeps full access.
+- Session invalidation, the package contract mapping, and the S3 transactional requirements: D-014.
+
+## Milestone 1 entity
 
 `workflow_component_definitions` has no foreign keys and nothing references it yet, so the diagram has one entity.
 
