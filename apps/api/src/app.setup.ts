@@ -1,4 +1,5 @@
 import { Logger, type INestApplication } from '@nestjs/common';
+import { noStore } from './auth/no-store.middleware.js';
 import { AllExceptionsFilter } from './common/all-exceptions.filter.js';
 import { createValidationPipe } from './common/validation.js';
 import { parseAllowedOrigins } from './config/allowed-origins.js';
@@ -25,6 +26,10 @@ export function configureApp(app: INestApplication): void {
     allowedHeaders: ['Content-Type', 'Authorization'],
     maxAge: 600,
   });
+
+  // Runs before the body parser so even malformed-body errors on the
+  // authentication routes are not cacheable.
+  app.use(`/${API_PREFIX}/auth`, noStore);
 
   app.useGlobalPipes(createValidationPipe());
   app.useGlobalFilters(new AllExceptionsFilter());

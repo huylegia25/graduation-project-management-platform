@@ -1,6 +1,6 @@
 ﻿# Project Status
 
-Last updated: 2026-12-19 (Milestone 2 in progress: S2-A and S2-B completed, authentication migration applied to Supabase Development only)
+Last updated: 2026-12-19 (Milestone 2 in progress: S3 authentication services implemented locally and not activated; S2-A and S2-B completed)
 
 ## Summary
 
@@ -18,8 +18,9 @@ Last updated: 2026-12-19 (Milestone 2 in progress: S2-A and S2-B completed, auth
     (authentication schema) COMPLETED** (`23aad46`) and **S2-B (hosted Development migration) COMPLETED**:
     migration `20261216120000_create_authentication_tables` (`universities`, `users`, `auth_session_families`,
     `auth_refresh_tokens`, with `session_version`) was applied to Supabase Development only (see "S2-B" below). It
-    has NOT been applied to Production, which still has no database. The authentication module, guard, stores and
-    endpoints are NOT active (S3/S4).
+    has NOT been applied to Production, which still has no database. **S3 (authentication services, real store,
+    endpoints) is implemented locally** but NOT activated: the module, guard and endpoints are not part of the
+    running application until S4 (see "S3" below).
 - Production: both Vercel Production deployments were verified manually by the owner against the agreed
   acceptance criteria (passed). Production has no database; `/api/v1/health/db` is intentionally disabled there
   (503 `disabled`) and Production must never connect to Supabase Development.
@@ -412,6 +413,24 @@ Milestone 2 is the next milestone and has NOT STARTED.
 - Still pending (S3 and later): the real Prisma store with the official contract suite and race tests (see D-014),
   JWT secrets, Platform Admin bootstrap, endpoints and guards, the Production database decision (pre-merge gate),
   OQ-014 (open), WAF and rate limiting.
+
+### Milestone 2, S3: authentication services and token management (implemented locally; not pushed)
+
+- Scope: password service, login and lockout, the real Prisma `RefreshTokenStore`, JWT identity provider and the six
+  `/api/v1/auth` endpoints, in an isolated `AuthModule`. Contracts, transaction boundaries, lock order and
+  concurrency design: [DECISIONS.md](./DECISIONS.md) D-015. **Not activated**: `AuthModule` is not imported by
+  `AppModule`, so no authentication route exists in `main.ts`, Preview or Production. No migration, no Supabase
+  connection, no secrets, no Platform Admin bootstrap, no frontend, no dependency change.
+- Local results (agent-executed, disposable embedded PostgreSQL only): lint 0 warnings/errors; 121 unit tests
+  (+13: policy, semaphore, PasswordService); 23 e2e (unchanged); 104 database integration tests (+50: 10 official
+  store-contract cases run against the real store, 40 service/race tests; the new auth spec was run three times,
+  all green); `npm run build` and `prisma validate` pass.
+- Finding fixed during S3: the Prisma pg adapter misreads `timestamptz` unless the session time zone is UTC (found
+  because the local cluster runs in Asia/Bangkok). All auth SQL now binds ISO UTC text and reads epoch
+  milliseconds; the test database defaults to UTC+14 so the regression stays visible.
+- Still open: owner confirmation of the five S3 decisions in D-015, S4 (activation, global guard, deny-by-default,
+  `must_change_password` enforcement, bootstrap, Swagger bearer docs), per-environment JWT secrets, hosted scrypt
+  verification, Vercel WAF/rate limiting, Production database readiness, the purge job, OQ-014.
 
 ## Blockers and open items
 
