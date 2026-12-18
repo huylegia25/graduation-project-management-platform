@@ -30,6 +30,9 @@ Unresolved decisions. Do not implement irreversible choices for these without ap
   `prisma` -> `@prisma/config` -> `effect@3.20.0`, 7 dev-only). Not loaded at runtime (see
   [DEPENDENCY_AUDIT.md](./DEPENDENCY_AUDIT.md)); no change was made. Owner to decide on an `effect` override,
   removing the unused `@nestjs/mau`, a `@nestjs/cli` update, and confirming the Vercel bundle contents.
+  Pre-merge review (2026-12-19): `npm audit --omit=dev` still reports the 3 `prisma` -> `@prisma/config` -> `effect`
+  findings because `prisma` is the optional peer of `@prisma/client`; the client runtime and `src/` do not
+  reference `effect`, but the deployed Function bundle was not inspected. Accepted follow-up, not a merge blocker.
 - ~~**OQ-015 Supabase Data API exposure of the `public` schema.**~~ Resolved (2026-12-16, owner verification in the
   Supabase Development dashboard): the Data API is disabled and no schema can be queried through it. The
   migration-level controls (RLS without policies, revoked `anon`/`authenticated` privileges, `_prisma_migrations`

@@ -1,6 +1,6 @@
 ﻿# Project Status
 
-Last updated: 2026-12-19 (Milestone 1 in progress: S1-S6 completed; `main` at `f3d78c8`)
+Last updated: 2026-12-19 (Milestone 1 implementation S1-S7 completed and Preview-verified; merge and Production verification pending; `main` at `f3d78c8`)
 
 ## Summary
 
@@ -9,7 +9,7 @@ Last updated: 2026-12-19 (Milestone 1 in progress: S1-S6 completed; `main` at `f
   `cdf2a53d39b4c1835c112486ef103070b8ed9179` (merged 2026-12-12T23:28:03Z UTC). PR #2 (docs) was squash-merged as
   `f3d78c8`. The feature branches have not been deleted.
 - **Milestone 1 (backend foundation and database): IN PROGRESS** on branch `feat/milestone-1-backend-foundation`
-  (draft PR #3, not merged).     S1-S6 are completed (hosted Preview verified by the owner). See "Milestone 1" below.
+  (draft PR #3, not merged; Production unverified until the approved merge). S1-S7 are completed (hosted Preview verified by the owner). See "Milestone 1" below.
 - Production: both Vercel Production deployments were verified manually by the owner against the agreed
   acceptance criteria (passed). Production has no database; `/api/v1/health/db` is intentionally disabled there
   (503 `disabled`) and Production must never connect to Supabase Development.
@@ -101,7 +101,7 @@ Stages are approved one at a time by the owner.
 | S4 | Immutable seed (approval gate B) | **COMPLETED** (commit `3f2e76f`; hosted Preview verified by the owner) |
 | S5 | Validation, exception filter, Swagger, Preview #2 | **COMPLETED** (implementation `da15f7d`; asset fix `eb201a9`; hosted Preview verified by the owner) |
 | S6 | Database integration tests (embedded PostgreSQL, D-012) | **COMPLETED** (commit `076fc8d`; hosted Preview regression verified by the owner) |
-| S7 | README, `.env.example`, decisions, ERD, final Preview | Documentation implemented; hosted verification pending |
+| S7 | README, `.env.example`, decisions, ERD, final Preview | **COMPLETED** (commit `3f73b18`; hosted Preview verified by the owner) |
 
 ### S3: migrations applied to Supabase Development (executed and verified by the agent)
 
@@ -256,20 +256,74 @@ reports, never recorded here), session pooler port 5432 (`DIRECT_URL`) and trans
   Deployment Protection, Production without a database), `apps/api/.env.example` comments, API README pointer,
   new [database/ERD.md](./database/ERD.md) (actual `workflow_component_definitions` schema and `_prisma_migrations`
   only), D-012 closure. No schema, migration, seed, dependency or runtime source change.
-- Production-runtime dependency exposure for OQ-014: every package with an `npm audit` finding is reachable only
-  through `devDependencies` (`prisma`, `@nestjs/cli`, `@nestjs/mau`); none of `dependencies` is flagged. What the
-  Vercel function bundle contains remains unconfirmed (existing OQ-014 item). Nothing was upgraded or resolved.
-- Pending: hosted Preview verification of the S7 commit by the owner.
+- Hosted verification (owner, Preview, `3f73b18`): both deployments Ready; root 200; health and health/db 200 with
+  `no-store`; Swagger UI, assets and `docs-json` OK; standardized 404 without query string or submitted value; CORS
+  allows only the Web Preview origin; Web shows Frontend Running, API Reachable, Database Connected. **S7 COMPLETED.**
+- Final local verification: 95 unit, 23 e2e and 27 database integration tests passed; lint, build, `prisma validate`
+  and web lint/build passed.
+
+### Milestone 1 status
+
+Implementation S1-S7 complete and Preview-verified. **Milestone 1 is NOT fully completed**: the squash merge of
+draft PR #3 and the Production verification are pending. Production is unverified for Milestone 1 until then.
+
+### Pre-merge review of PR #3 (agent, against `main` `f3d78c8`)
+
+- Scope: 52 files, 10 commits; backend foundation only (Prisma, one catalog table, seed CLI, validation, exception
+  filter, Swagger, health contract preservation, tests, docs). No authentication, tenancy or business endpoints.
+- No conflicts with `main` (merge-tree clean); branch equals its remote; both Vercel statuses `success`.
+- No `.env`, `.vercel`, generated client, SQL dumps or test artifacts tracked (`src/generated/` is ignored). Only
+  the two approved migration files are SQL. `infra/` is untracked and not part of the PR.
+- Runtime code does not import `embedded-postgres`, vitest, supertest, `dotenv` or `test/`. `tsconfig.build.json`
+  excludes tests. `main.ts` keeps `void bootstrap()` and ESM.
+- Production: no `DATABASE_URL`; `/health/db` is `disabled`; the seed CLI refuses Vercel/production and has no
+  loopback exception; Swagger gating fails closed (simulated Production locally: docs, docs-json and asset 404).
+- The PR description is stale (it still describes S1-S2); update it before Ready or use a new squash message.
+- OQ-014 audit detail. `npm audit`: 10 findings. `npm audit --omit=dev`: 3 high (`prisma` -> `@prisma/config` ->
+  `effect@3.20.0`, GHSA-7589-6fvf-x4pw). `prisma` is a devDependency, but npm also installs it as the optional peer
+  of `@prisma/client`, so it appears in the production tree; therefore "only devDependencies" is not a sufficient
+  argument. Evidence that it is not executed: `@prisma/client` runtime files and `src/` do not reference `effect`
+  or `@prisma/config`. The other 7 findings (`@nestjs/cli`, `@nestjs/mau`, `inquirer`, `external-editor`, `tmp`,
+  `undici`, `minimatch`) are dev-only (build/tooling). Limitation: the contents of the actual Vercel Function
+  bundle were not inspected, so presence of `effect` in the deployed bundle is unconfirmed.
+
+### Open questions at merge (classification)
+
+| OQ | Verdict | Justification |
+|---|---|---|
+| OQ-003 Production database | Accepted follow-up (owner decided: Production stays without a database in Milestone 1) | The no-DB state is supported and verified locally and in M0 |
+| OQ-005 Preview Deployment Protection | Accepted follow-up | Preview-only; Production is unaffected |
+| OQ-014 Dependency vulnerabilities | Accepted follow-up, owner awareness required | One high ReDoS advisory (`effect`) sits on a CLI-config path not used at runtime; no fix applied; bundle contents unconfirmed |
+| OQ-020 Swagger protection on Preview | Accepted follow-up | Swagger is disabled in Production |
+| OQ-001, OQ-004, OQ-010..OQ-013, OQ-016..OQ-019 | Accepted follow-up | Concern later milestones or Preview behavior |
 
 ### Milestone 1 acceptance checklist (before merging draft PR #3)
 
-- [x] S1-S6 completed and owner-verified on Preview (S1 `81ce67c`, S2 `9928b56`, S3 `39fbd07`, S4 `3f2e76f`,
-  S5 `da15f7d`/`eb201a9`, S6 `076fc8d`).
-- [ ] S7 hosted verification (owner) and Milestone 1 sign-off.
+- [x] S1-S7 completed and owner-verified on Preview (S1 `81ce67c`, S2 `9928b56`, S3 `39fbd07`, S4 `3f2e76f`,
+  S5 `da15f7d`/`eb201a9`, S6 `076fc8d`, S7 `3f73b18`).
 - [ ] Owner decision: mark PR #3 Ready and squash merge (not authorized yet).
-- [ ] After merge: Production smoke test (root, health, `health/db` = 503 `disabled`, Swagger 404, CORS); Production
-  has no `DATABASE_URL` (OQ-003) and no migration or seed is run against Production.
-- Open and unchanged: OQ-001, OQ-003, OQ-004, OQ-005, OQ-010, OQ-011..OQ-014, OQ-016..OQ-020.
+- [ ] Owner confirms Production settings (below) and the post-merge checklist is run.
+
+### Production settings the owner must confirm before merging (values must not be shared)
+
+- API Production project: `DATABASE_URL` and `DIRECT_URL` are NOT set (and no Development credentials);
+  `VERCEL_ENV` resolves to `production`; `FRONTEND_URL` lists only the Production frontend origin.
+- Web Production project: `VITE_API_BASE_URL` points to the Production API.
+- Node.js 24.x in both projects; Production branch is `main`; no automatic migration or seed step.
+
+### Post-merge Production verification checklist
+
+1. Both Production deployments are built from the squash merge commit on `main` (record its hash).
+2. `GET /` on the Production API: 200.
+3. `GET /api/v1/health`: 200 with `Cache-Control: no-store`.
+4. `GET /api/v1/health/db`: 503 `{"status":"disabled"}` with `Cache-Control: no-store`.
+5. `/api/v1/docs`, `/api/v1/docs-json` and `/api/v1/docs/swagger-ui.css`: 404.
+6. An unknown route returns the standardized 404 JSON without the query string or submitted value.
+7. CORS: the Production frontend origin is allowed; `https://example.com` gets no `Access-Control-Allow-Origin`.
+8. The Production frontend loads and reaches the Production API (it shows the database as disabled, not connected).
+9. Vercel Production environment variables contain no Development database credentials (owner check; do not
+   share values).
+10. No migration or seed was run against Production (no Production database exists).
 
 ### Preview environment variable issue (resolved by the owner, no code change)
 
