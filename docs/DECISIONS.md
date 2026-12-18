@@ -138,3 +138,26 @@
 - Runtime-adjacent change: the inline Prisma adapter in `seed/run.ts` was moved unchanged to `seed/prisma-seed-database.ts` (`createPrismaSeedDatabase`) so tests exercise the real adapter. CLI guards are untouched.
 - Limitations: loopback connections are plain (the existing `resolveSsl` rule), so Supabase TLS, the pooler and the hosted environment remain hosted/manual checks. `embedded-postgres` is a beta build; its `@embedded-postgres/windows-x64` postinstall (`hydrate-symlinks.js`) is not run by npm here and the binaries work without it on Windows; Linux/macOS CI behavior is not verified. `npm audit` is unchanged at 10 findings (same packages, advisories and severities as the documented baseline; see PROJECT_STATUS.md), tracked in OQ-014.
 - Verification: implementation commit `076fc8d`; local results 95 unit, 23 e2e, 27 database integration tests (three consecutive runs), lint, build and `prisma validate` passed. Owner-verified hosted Preview regression on `076fc8d` passed (root, health, health/db with `no-store`, Swagger UI and assets, `docs-json`, standardized 404, CORS, Web status page). Embedded PostgreSQL coverage does not replace hosted Supabase TLS/pooler verification.
+
+
+## D-013: Milestone 2 authentication decisions accepted after S0 validation (Milestone 2, S1)
+
+- Library: exactly `@nestjs/authentication@1.0.0` (pinned, no range) with its scrypt `PasswordHasher`. `@nestjs/jwt` and other authentication frameworks are not used unless separately justified and approved. Supabase Auth is not used.
+- Token transport: access and refresh tokens are kept in browser memory only, with single-flight refresh. No localStorage, sessionStorage, persistent cookies or reverse proxy in Milestone 2. A reload therefore ends the session (accepted limitation). A same-origin proxy with HttpOnly cookies or a same-site custom domain are future options.
+- Lifetimes: access 15 minutes, refresh 24 hours, absolute session 7 days (constants in `src/config/auth-config.ts`, not environment-configurable).
+- JWT: HS256 pinned, explicit issuer and audience, a separate signing secret per environment. Variables: `AUTH_JWT_SECRET` (Secret), `AUTH_JWT_ISSUER` and `AUTH_JWT_AUDIENCE` (Config). `loadAuthConfig()` rejects missing, whitespace-containing, under-32-byte, low-diversity or placeholder-like secrets; errors name variables only, never values. The Production secret is configured manually by the owner before the Milestone 2 merge; Production database readiness is reviewed at the pre-merge gate.
+- Lockout: 5 failed attempts within 15 minutes, then a 15-minute lockout (atomic counters in the database).
+- Password hashing: scrypt N=2^17, r=8, p=1 unchanged; at most two concurrent hashing operations per instance initially. A bounded queue or rejection strategy and hosted performance verification are required later.
+- Sessions: a `sid` claim and durable session-family validation on every authenticated request. Role, tenant and account state come from server-side database state, never from token claims.
+- Not started in S1: `AuthenticationModule`, the global guard, endpoints, password service and stores are not activated; the API starts without authentication variables.
+
+### Requirements recorded for later stages
+
+- The real Prisma authentication store must pass the official `authenticationStoreContract` suite, including concurrency.
+- Test refresh races against logout, logout-all, password change, user deactivation and university deactivation; no revoked session may become usable through a concurrently issued or saved token.
+- Evaluate a monotonic integer session version instead of relying only on second-resolution JWT timestamps; finalize in the S2 schema review.
+- No redundant ownership columns in refresh-token tables, or enforce consistency with database constraints.
+- Preserve public root and health endpoints, standardized errors, CORS, Swagger gating and Production database-disabled behavior; fail closed with explicit, non-leaking database and authentication configuration errors.
+- Never use an in-memory authentication store in a hosted environment.
+- Vercel WAF rate limiting is deferred until the subscription plan and rule limits are confirmed; nothing is purchased or upgraded.
+- `@nestjs/mau` is not removed in S1. OQ-014 stays open; the `effect` advisory (via `prisma` -> `@prisma/config`, a devDependency) has not been checked against an actual deployment bundle and must not be described as absent from the deployed runtime.

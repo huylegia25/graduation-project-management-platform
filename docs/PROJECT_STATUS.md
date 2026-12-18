@@ -11,7 +11,12 @@ Last updated: 2026-12-19 (Milestone 1 COMPLETED: PR #3 squash-merged as `a0e51f8
 - **Milestone 1 (backend foundation and database): COMPLETED.** PR #3 (branch `feat/milestone-1-backend-foundation`)
   was squash-merged into `main` as `a0e51f8`; S1-S7 are completed, Preview-verified and Production-verified by the
   owner. The feature branch has not been deleted. See "Milestone 1" below.
-- **Milestone 2 (authentication and tenant authorization): NOT STARTED.**
+- **Milestone 2 (authentication and tenant authorization): IN PROGRESS** on branch
+  `feat/milestone-2-authentication`. S0 (compatibility validation of `@nestjs/authentication@1.0.0`) accepted by the
+  owner; decisions in [DECISIONS.md](./DECISIONS.md) D-013. **S1 (dependency and configuration) implemented locally,
+  not pushed**: exact dependency `@nestjs/authentication@1.0.0` and the validated JWT configuration loader
+  (`src/config/auth-config.ts`). The authentication module, guard and endpoints are NOT active; no schema, migration
+  or database change. S2 not started.
 - Production: both Vercel Production deployments were verified manually by the owner against the agreed
   acceptance criteria (passed). Production has no database; `/api/v1/health/db` is intentionally disabled there
   (503 `disabled`) and Production must never connect to Supabase Development.
