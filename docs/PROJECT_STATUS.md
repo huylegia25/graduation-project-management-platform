@@ -1,9 +1,21 @@
 ﻿# Project Status
 
-Last updated: 2026-12-23 (Milestone 5 COMPLETED, merged as `a268710`; Milestone 6 IMPLEMENTED locally, NOT pushed)
+Last updated: 2026-12-19 (Milestone 6 COMPLETED, merged as `f0d1f1e`; Milestone 7 IMPLEMENTED locally on `feature/milestone-7-evaluation-completion`, NOT pushed)
 
 ## Summary
 
+- **Milestone 6: COMPLETED.** PR #11 was squash-merged into `main` as `f0d1f1e` ("feat: Milestone 6 progress
+  reporting, final document submission and private storage (#11)"); local `main` was fast-forwarded to it. Recorded
+  facts: migration `20261223120000_progress_reports_and_final_documents` applied to Supabase Development; 8 screenshots
+  captured by the owner (not in the repository); real Supabase Storage adapter smoke test passed at adapter level;
+  Production verification confirmed by the owner. Test counts: the 528-test figure is one full run recorded in
+  `MILESTONE_6_EVIDENCE.md` before the follow-up; later runs were targeted and are recorded separately there (the
+  509 Milestone 5 tests were not rerun individually). Limitation: the deployed Preview API upload path was not
+  exercised.
+- **Milestone 7 (evaluation and completion): IMPLEMENTED LOCALLY, awaiting owner review.** Branch
+  `feature/milestone-7-evaluation-completion`; nothing pushed, no PR, migration
+  `20261224120000_project_evaluation_and_completion` not applied to any hosted database. Evidence, results and
+  limitations: [reports/MILESTONE_7_EVIDENCE.md](./reports/MILESTONE_7_EVIDENCE.md); decisions D-033 to D-035.
 - **Milestone 0: COMPLETED** (approved by the owner on 2026-12-13).
 - PR #1 (branch `feat/milestone-0-health-check`, 9 commits) was squash-merged into `main` as commit
   `cdf2a53d39b4c1835c112486ef103070b8ed9179` (merged 2026-12-12T23:28:03Z UTC). PR #2 (docs) was squash-merged as
