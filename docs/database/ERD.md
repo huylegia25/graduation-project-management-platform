@@ -157,3 +157,7 @@ Created and maintained by Prisma Migrate to record applied migrations. It is tec
 entity, is not in `schema.prisma`, and must not be modified by hand. Migration 2 enables RLS on it and revokes all
 privileges from `PUBLIC`, `anon`, `authenticated` and `service_role` when it exists (a no-op when it does not,
 for example in a shadow database). Verified in both situations and with a real `prisma migrate deploy` (D-012).
+
+## Milestone 3 addition: `academic_terms`
+
+See the full ERD in [../reports/MILESTONE_3_EVIDENCE.md](../reports/MILESTONE_3_EVIDENCE.md#3-database). Migration `20261219120000_create_academic_terms` adds `academic_terms` (FK `university_id` RESTRICT, unique (`university_id`, `code`), CHECK `end_date > start_date`) and enum `term_status`; it is verified on disposable PostgreSQL only and not applied to Supabase.

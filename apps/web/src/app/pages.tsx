@@ -18,7 +18,9 @@ export function RoleLandingPage() {
           Signed in as <strong>{user.fullName}</strong> ({user.email}).
         </Typography>
         <Typography color="text.secondary" sx={{ mt: 1 }}>
-          Management features for this role will be added in later milestones.
+          {user.role === 'PLATFORM_ADMIN' || user.role === 'UNIVERSITY_ADMIN'
+            ? 'Use the navigation menu to open the management pages for your role.'
+            : 'Management features for this role will be added in later milestones.'}
         </Typography>
       </Paper>
     </Stack>
