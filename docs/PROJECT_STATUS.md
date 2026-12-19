@@ -1,6 +1,6 @@
 ﻿# Project Status
 
-Last updated: 2026-12-19 (Milestone 8 closure and final handover preparation)
+Last updated: 2026-12-19 (Production database provisioning)
 
 ## Summary
 
@@ -24,7 +24,7 @@ Last updated: 2026-12-19 (Milestone 8 closure and final handover preparation)
   [Milestone 7 evidence and checklist](./reports/MILESTONE_7_EVIDENCE.md).
 - **Milestone 8 (dashboards, tests and documentation): COMPLETED.** PR #13 was squash-merged as `5c23645c81a9b287c20dfea11654b1dc6df8cae5`. The agent verified the single new commit on `origin/main` and its matching tree with the PR branch, then fast-forwarded local `main`. The owner accepted all six screenshots and confirmed successful Web and API Production deployments. Hosted functional end-to-end verification remains pending under Option A. The local Chrome and automated results, including the known Windows Backspace failure, are preserved in the evidence. Supabase Development has all ten migrations and the recorded schema diff was empty.
   [Milestone 8 evidence](./reports/MILESTONE_8_EVIDENCE.md) · [Demo guide](./reports/DEMO_GUIDE.md).
-- **Final deployment and handover:** the owner has accepted all planned milestones M0–M8. Production activation awaits explicit owner approval and the prerequisites in the [Production handover runbook](./reports/PRODUCTION_HANDOVER.md).
+- **Final deployment and handover:** the owner accepted M0–M8 and authorized provisioning of the separate Supabase Production database. All ten migrations, four active workflow definitions and one active tenantless Platform Admin requiring a first-login password change are verified. Connecting the Vercel runtime remains a separate approval under Option A. [Production provisioning record](./reports/PRODUCTION_HANDOVER.md#production-provisioning-record).
 - **Milestone 0: COMPLETED** (approved by the owner on 2026-12-13).
 - PR #1 (branch `feat/milestone-0-health-check`, 9 commits) was squash-merged into `main` as commit
   `cdf2a53d39b4c1835c112486ef103070b8ed9179` (merged 2026-12-12T23:28:03Z UTC). PR #2 (docs) was squash-merged as
