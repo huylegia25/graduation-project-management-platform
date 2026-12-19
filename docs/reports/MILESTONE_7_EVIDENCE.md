@@ -1,6 +1,6 @@
 # Milestone 7 Evidence: Project Evaluation and Completion
 
-Status: implemented locally on `feature/milestone-7-evaluation-completion`; not pushed, no PR, migration not applied to any hosted database. Decisions: D-033 to D-035. Owner decisions for Milestone 7 are recorded in D-033 and D-034.
+The owner accepted the Milestone 7 local follow-up at `50e0d0a`. The migration is verified on Supabase Development. Decisions D-033 to D-035 cover the accepted evaluation, completion, graduation and audit rules. The Draft PR carries the Vercel Preview checks.
 
 ## 1. Requirements and use cases
 
@@ -151,13 +151,23 @@ The focused integration test completes a group through the application API and v
 - `student.a2@example.test` signed in after completion. New registration was disabled, the completed project and evaluation remained visible, and the other active project showed the graduation notice and its report, document, download control and evaluation without student write controls.
 - Direct API checks on the same disposable environment returned `409 STUDENT_GRADUATED` for both group members in a separate term with Topic Registration enabled. The second member subsequently changed their password and signed in with the new password. The authorized document download was exercised in the integration suite.
 
-## 9. Known limitations and Development handoff
+## 9. Development verification and known limitations
 
-- Graduation leaves other projects in their current status. University Admin handles administrative cleanup.
-- Audit events are stored in the API transaction. The milestone includes no audit-log interface or notifications.
-- Migration `20261224120000_project_evaluation_and_completion` replayed on disposable PostgreSQL. Recorded Development status is pending, based on the handoff and the last recorded hosted migration. Hosted status was not queried in this review.
-- After owner review, verify the Development target and its session-pooler `DIRECT_URL` in `apps/api`. Run `npx prisma migrate status` and confirm this is the only pending migration. Run `npx prisma migrate deploy`, then `npx prisma migrate status` and `npx prisma migrate diff --from-config-datasource --to-schema --exit-code`. Keep Production on Option A.
-- After owner review and migration validation, push the feature branch and open a PR to `main`. Verify both Vercel Preview deployments with the matching Development API, CORS and authorized synthetic smoke tests if the owner approves hosted test data. Record the Preview URLs and results before requesting merge.
+On 2026-12-19, the owner authorized and the agent applied `20261224120000_project_evaluation_and_completion` to Supabase Development.
+
+| Check | Observed result |
+| --- | --- |
+| Target | Masked project `bmyr?dsbp`. The migration and runtime poolers and configured Supabase project matched. The migration connected with the session pooler on port 5432. |
+| Before deployment | Eight completed migrations matched local names and checksums. `20261223120000_progress_reports_and_final_documents` was the latest applied migration. `prisma migrate status` listed only the Milestone 7 migration as pending. |
+| Deployment | `prisma migrate deploy` exited 0 and applied the Milestone 7 migration. |
+| Migration and schema status | Nine completed migrations with matching checksums. `prisma migrate status` exited 0. `prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code` exited 0 with an empty diff. |
+| Database catalog | All three new tables exist with RLS enabled. Verified 13 validated constraints, four enabled triggers and two valid added indexes. No public or Data API table grants appeared on the new tables, and each new table contained zero rows. |
+
+The four triggers are `projects_completed_guard_trg`, `project_evaluations_immutable_trg`, `project_completion_confirmations_immutable_trg` and `audit_logs_immutable_trg`. Production stays on Option A. No hosted accounts or academic records were seeded. Existing storage configuration remains in place.
+
+The Windows Backspace test was rerun once in isolation with `npm exec -- vitest run src/database/bootstrap/terminal-prompt.spec.ts -t "does not echo secrets, honours backspace, and ends on Enter"`. Node.js 24.24.0 and Vitest 4.1.12 reported one failure and five skipped cases. The synthetic input `xyz\u007f\u007fq\r` returned `xyz\u007f\u007fq` instead of `xq` at line 95. The terminal-prompt implementation and test are identical to the Milestone 6 baseline `f0d1f1e`. The full suite was not rerun during deployment preparation.
+
+Graduation leaves other projects in their current status for University Admin cleanup. Audit events are stored in the API transaction. Notifications and an audit-log interface remain deferred.
 
 ## 10. Screenshot checklist
 
