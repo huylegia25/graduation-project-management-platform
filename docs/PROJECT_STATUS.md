@@ -525,6 +525,27 @@ cd apps\api; npm run local:integration:stop
 4. Confirm `FRONTEND_URL` on the API Preview contains the exact web Preview origin and `VITE_API_BASE_URL` on the web Preview points to the matching API Preview.
 Candidate resolutions (owner decision): (a) set the API project's Preview protection to none (simplest; exposes Preview API publicly, which is already guarded by JWT auth; weaker for unfinished work), (b) keep protection and test Preview only through an owner-authenticated browser session of both projects (no code change, cross-site cookie behaviour must be verified), (c) Protection Bypass for Automation for non-browser smoke tests only (must never be embedded in the frontend), (d) stable custom domains/aliases with Production-only exposure and staging protection policy, (e) same-origin proxying of the API through the web project (architecture change, not recommended without approval).
 
+### Milestone 2, S6-C: final responsive shell hardening (IMPLEMENTED locally; not pushed)
+
+**Owner-observed (screenshots of the disposable local environment, as reported by the owner):** desktop login renders correctly; all four roles reach their landing pages; empty-form validation and the generic invalid-credentials message render; the mandatory password-change page is reachable; the logout acknowledgement renders; the mobile login page fits 375 px; a real local login returned 200 and CORS preflight 204. Nothing beyond this list is claimed as owner-verified (password-change completion, logout-all and cross-tenant behavior were exercised only by the agent).
+
+**Defect found from the owner screenshots (375 px authenticated shell):** the long account name wrapped to three lines, the AppBar grew taller than the fixed `Toolbar` spacer used for main content and drawers, so the AppBar covered the page heading and the first drawer item, and the title was truncated.
+
+**Fix (`AppShell.tsx`):** the title shows `GPMP` below the `sm` breakpoint and the full name above it; the account control is a single button with `aria-label="Account menu, <full name>"` that is icon-only below `sm` and shows an ellipsized name (max 280 px) from `sm`; the toolbar items cannot wrap, so the AppBar keeps its standard height and the existing `Toolbar` spacers stay aligned. The full name and role stay in the account menu. The restricted (mandatory password change) header keeps only the title and Sign out. The change-password helper text now reads "Use 15–128 characters. Avoid commonly used passwords." (no policy change).
+
+**Agent-executed real-browser verification** (integrated browser, disposable local API/database, synthetic fixtures `longname.a` and `longname.reset.a` with an 80-character display name were added to the local fixture; names are ASCII because the disposable cluster uses WIN1252): measured with `getBoundingClientRect`, `elementFromPoint` and keyboard activation (Enter on the focused controls):
+
+| Width | AppBar height | Heading top | First drawer item top | Horizontal overflow | Title |
+|---|---|---|---|---|---|
+| 375 | 56 | 72 | 64 | 0 | GPMP |
+| 768 | 64 | 88 | 72 | 0 | full |
+| 1280 (permanent drawer) | 64 | 88 | 72 | 0 | full |
+| 320 requested (browser pane rendered 280 px wide) | 56 | 72 | 64 | 0 | GPMP |
+
+The heading and first drawer item are below the AppBar at every width, the account button hit-test resolves to the button, the account menu fits inside the viewport and lists the full name, role, Change password, Sign out and Sign out of all devices. The restricted header (long name user, 320/375/768) has no overflow or overlap and Sign out stays reachable. Limitation: the host browser pane could not render a true 320 px layout in the account-menu case (it measured 280 px, which is narrower, and the tool's pointer clicks were mis-targeted there, so keyboard activation was used); screenshots were not retrievable from the tool, so no image evidence is attached. jsdom cannot evaluate CSS media queries, so automated tests cover the accessible name, the menu content and the helper text, not the pixel layout.
+
+**Automated checks:** see the S6-C commit; frontend tests, lint, build and audits were rerun after the change.
+
 ## Blockers and open items
 
 See [OPEN_QUESTIONS.md](./OPEN_QUESTIONS.md).

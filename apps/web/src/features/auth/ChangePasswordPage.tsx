@@ -110,7 +110,7 @@ export function ChangePasswordPage() {
             autoComplete="new-password"
             fullWidth
             error={Boolean(errors.newPassword)}
-            helperText={errors.newPassword?.message ?? 'At least 15 characters. No other rules.'}
+            helperText={errors.newPassword?.message ?? 'Use 15–128 characters. Avoid commonly used passwords.'}
             {...register('newPassword')}
           />
           <TextField

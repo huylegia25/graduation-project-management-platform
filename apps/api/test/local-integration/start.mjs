@@ -1,4 +1,4 @@
-// Disposable local integration environment (development only; never deployed).
+﻿// Disposable local integration environment (development only; never deployed).
 //
 // Starts an embedded PostgreSQL cluster on loopback, applies the real Prisma
 // migration SQL, inserts synthetic accounts and runs the compiled NestJS API
@@ -201,6 +201,8 @@ export async function main() {
         ['admin.b', 'UNIVERSITY_ADMIN', uniB, 'Synthetic Admin B', false],
         ['student.b', 'STUDENT', uniB, 'Synthetic Student B', false],
         ['newlecturer.a', 'LECTURER', uniA, 'Synthetic New Lecturer A', true],
+        ['longname.a', 'STUDENT', uniA, 'Synthetic Nguyen Thi Phuong Thao Anh Minh Tran Van Bao Long Extremely Long Name', false],
+        ['longname.reset.a', 'STUDENT', uniA, 'Synthetic Nguyen Thi Phuong Thao Anh Minh Tran Van Bao Long Extremely Long Name', true],
       ];
       for (const [local, role, universityId, fullName, mustChange] of fixtures) {
         const password = `local-${random(18)}`;
@@ -276,3 +278,4 @@ export async function main() {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   await main();
 }
+

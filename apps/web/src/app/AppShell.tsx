@@ -93,21 +93,52 @@ export function AppShell() {
               <MenuIcon />
             </IconButton>
           )}
-          <Typography variant="h6" component="div" sx={{ flexGrow: 1 }} noWrap>
-            Graduation Project Platform
+          <Typography
+            variant="h6"
+            component="div"
+            sx={{ flexGrow: 1, minWidth: 0 }}
+            noWrap
+            title="Graduation Project Platform"
+          >
+            <Box component="span" sx={{ display: { xs: 'inline', sm: 'none' } }}>
+              GPMP
+            </Box>
+            <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
+              Graduation Project Platform
+            </Box>
           </Typography>
           {restricted ? (
-            <Button color="inherit" onClick={() => void signOut()}>
+            <Button color="inherit" onClick={() => void signOut()} sx={{ flexShrink: 0 }}>
               Sign out
             </Button>
           ) : (
             <Button
               color="inherit"
-              startIcon={<AccountCircle />}
+              aria-label={`Account menu, ${user.fullName}`}
               aria-haspopup="menu"
               onClick={(event) => setAnchor(event.currentTarget)}
+              sx={{
+                minWidth: 0,
+                minHeight: 44,
+                maxWidth: { xs: 48, sm: 280 },
+                flexShrink: 0,
+                px: { xs: 1, sm: 1.5 },
+              }}
             >
-              {user.fullName}
+              <AccountCircle />
+              <Box
+                component="span"
+                sx={{
+                  display: { xs: 'none', sm: 'block' },
+                  ml: 1,
+                  minWidth: 0,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {user.fullName}
+              </Box>
             </Button>
           )}
         </Toolbar>

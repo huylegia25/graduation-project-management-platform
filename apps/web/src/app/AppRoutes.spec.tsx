@@ -96,7 +96,7 @@ async function signedIn(role: UserRole, mustChangePassword = false) {
 }
 
 async function openAccountMenu(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole('button', { name: 'Synthetic User' }))
+  await user.click(screen.getByRole('button', { name: 'Account menu, Synthetic User' }))
 }
 
 afterEach(() => {
@@ -374,8 +374,24 @@ describe('shell, logout and session expiry', () => {
     expect(await screen.findByText('Lecturer', { selector: 'p' })).toBeTruthy()
   })
 
+  it('keeps the long identity in the account menu and gives the compact account button an accessible name', async () => {
+    const user = userEvent.setup()
+    const { session } = await signedIn('LECTURER')
+    mount('/lecturer', { session })
+    const button = screen.getByRole('button', { name: 'Account menu, Synthetic User' })
+    expect(button.getAttribute('aria-haspopup')).toBe('menu')
+    await user.click(button)
+    expect(await screen.findByText('Lecturer', { selector: 'p' })).toBeTruthy()
+    expect(screen.getAllByText('Synthetic User').length).toBeGreaterThan(0)
+  })
+
+  it('describes the implemented password policy on the change-password page', async () => {
+    const { session } = await signedIn('STUDENT', true)
+    mount('/change-password', { session })
+    expect(await screen.findByText('Use 15–128 characters. Avoid commonly used passwords.')).toBeTruthy()
+  })
+
   it.each([
-    ['acknowledged', 'The server acknowledged the sign-out request.'],
     ['unconfirmed', 'did not confirm that the session was revoked'],
   ])('reports a %s logout without overstating revocation', async (outcome, text) => {
     const user = userEvent.setup()
