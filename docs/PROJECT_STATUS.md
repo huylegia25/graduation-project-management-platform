@@ -473,6 +473,16 @@ Milestone 2 is the next milestone and has NOT STARTED.
 - Unresolved: Web-to-API connectivity on Preview. Deployment Protection on the API Preview is a suspected cause but has not been verified. No configuration was changed; to be diagnosed before the Web integration milestone.
 - Still open: owner approval to create the Development Platform Admin, hosted scrypt/Supavisor verification, WAF/rate limiting, Production database readiness and Production `AUTH_JWT_*`, purge job, OQ-014.
 
+### Milestone 2, S5 completion (owner-executed; no personal data recorded)
+
+- The owner ran the guarded bootstrap CLI against Supabase Development and created the first `PLATFORM_ADMIN` (`university_id` NULL, `must_change_password` true). Not executed by the agent; no identifiers or credentials are recorded here.
+- Hosted authentication checks (owner, manual, Preview): **11/11 passed** - initial login, identity (`me`), mandatory password change, old access and refresh tokens invalidated after the change, login with the new password, requirement cleared, refresh rotation, logout, post-logout token invalidation. Together with the earlier 12/12 API smoke tests, **S5 is COMPLETED**.
+- Still unresolved (unchanged): Web-to-API Preview connectivity (Deployment Protection suspected, not verified), hosted scrypt/Supavisor verification, WAF/rate limiting, Production database and `AUTH_JWT_*`, purge job, OQ-014.
+
+### Milestone 2, S6-A: frontend authentication foundation (IN PROGRESS; local only)
+
+- S6 (frontend authentication) is in progress. S6-A is the non-visual foundation (typed client, in-memory session, tests); S6-B (login UI, change-password UI, route guards) has not started. See [the auth feature README](../apps/web/src/features/auth/README.md) and D-018. Local only: 38 Vitest tests, lint and build passed (agent-run); not pushed or deployed.
+
 ## Blockers and open items
 
 See [OPEN_QUESTIONS.md](./OPEN_QUESTIONS.md).

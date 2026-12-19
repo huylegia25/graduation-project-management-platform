@@ -292,3 +292,12 @@ SEED_EXPECTED_PROJECT_REF=<dev-project-ref> npm run db:bootstrap-admin:apply    
 - Output shows a masked email and the new user id only. Errors print fixed messages or class and code, never values.
 
 **Manual approval process.** (1) Owner approves creating the Development admin and supplies email and name interactively. (2) Run the dry run, review the target line. (3) Run apply, type the phrase, enter the password twice. (4) First login: `POST /auth/login`, then `POST /auth/change-password` (the only way out of the restriction; it revokes all sessions), then log in again. Production is out of scope (no Production database).
+
+
+## D-018: Frontend authentication foundation (Milestone 2, S6-A)
+
+- Status: implemented locally (S6-A); the login UI and route guards are S6-B.
+- Tokens (access and refresh) live only in a module closure in `apps/web/src/features/auth/sessionManager.ts`. No localStorage, sessionStorage, IndexedDB, cookies or URL storage; `fetch` uses `credentials: 'omit'` and `cache: 'no-store'`. A page reload therefore signs the user out (accepted trade-off; no persistent session).
+- Single-flight refresh per session generation; refresh is reactive (on 401 only) with at most one retry per request. Any refresh failure (including network errors) clears the session because the rotating token may have been consumed. Only a 403 with `code: PASSWORD_CHANGE_REQUIRED` changes state; other 403s are returned unchanged.
+- Failed login, refresh, logout and change-password never trigger a refresh. A successful change-password discards the local session (the server revoked all sessions). `logout` always signs out locally and reports `confirmed`/`failed`/`not-applicable` server revocation. `logout-all` clears the local session only after server confirmation.
+- Dependency: `vitest@^4.1.12` (devDependency, node environment, owner-approved) is the only addition; HTTP uses the built-in `fetch`, payload checks are hand-written type guards. MUI, React Router, React Hook Form and Zod are deferred to S6-B.
