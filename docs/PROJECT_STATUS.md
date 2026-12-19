@@ -13,8 +13,10 @@ Last updated: 2026-12-23 (Milestone 5 COMPLETED, merged as `a268710`; Milestone 
   the bucket is not yet created).
 - **Milestone 6 final verification (2026-12-19):** both Preview deployments for commit `65505ac` succeeded. The owner
   reports the 8 screenshots (7 required + 1 progress-report approval) as captured; they are not in the repository.
-  Real Supabase Development Storage upload/download was NOT verified by the agent (no storage credentials locally,
-  Preview protected and not bypassed); it remains a pending owner check on a Preview deployment. PR #11 stays Draft
+  Real Supabase Development Storage was then verified at adapter level with the owner-provided local credentials
+  (private bucket, upload, byte-identical download, public URL rejected, temporary object deleted, bucket empty). The
+  deployed Preview API path was not tested (Deployment Protection not bypassed; Preview Storage variables are an owner
+  setting). PR #11 stays Draft
   and unmerged; Milestone 7 not started.
 - **Milestone 1 (backend foundation and database): COMPLETED.** PR #3 (branch `feat/milestone-1-backend-foundation`)
   was squash-merged into `main` as `a0e51f8`; S1-S7 are completed, Preview-verified and Production-verified by the
