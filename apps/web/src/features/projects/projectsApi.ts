@@ -137,6 +137,14 @@ const CODE_TEXT: Record<string, string> = {
   STUDENT_GRADUATED: 'A student who already completed a graduation project cannot register for another.',
   PROJECT_NOT_CANCELLABLE: 'This project is already completed or cancelled and cannot be cancelled.',
   PROJECT_READ_ONLY: 'This project is read-only.',
+  COMPONENT_DISABLED: 'This activity is not enabled in the workflow of this project.',
+  REPORT_PERIOD_NOT_AVAILABLE: 'This reporting period has not started yet.',
+  REPORT_PERIOD_CLOSED: 'The deadline of this period has passed and late submissions are not allowed.',
+  REPORT_NOT_REVISABLE: 'This report was already submitted. Reload the list.',
+  SUBMISSION_NOT_REVIEWABLE: 'This submission was already reviewed. Reload the list.',
+  DOCUMENT_UPLOAD_NOT_ALLOWED:
+    'A new version can only be uploaded when none exists yet or the lecturer requested a revision.',
+  STORAGE_NOT_CONFIGURED: 'File storage is not configured on this server.',
 }
 
 /** Safe, user-facing text for a failed registration or project request. */
@@ -152,6 +160,10 @@ export function describeProjectFailure(result: Extract<ApiResult<unknown>, { ok:
       return 'You are not allowed to do this.'
     case 404:
       return 'The record was not found.'
+    case 413:
+      return 'The file is larger than the maximum size allowed for this project.'
+    case 415:
+      return 'The file type or content is not allowed for this project.'
     case 409:
       return 'The request conflicts with the current state. Reload and try again.'
     default:

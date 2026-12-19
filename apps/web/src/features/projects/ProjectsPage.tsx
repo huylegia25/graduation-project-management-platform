@@ -29,6 +29,7 @@ import { formatDateTime, PAGE_SIZE, useList } from '../admin/adminHooks'
 import { ListStatus, PageHeader, Pager } from '../admin/adminKit'
 import { universityApi, type TermRecord, type UserRecord } from '../admin/adminApi'
 import { describeProjectFailure, projectsApi, type ProjectDetail } from './projectsApi'
+import { ProjectActivities } from './ProjectActivities'
 
 const SOURCE_LABEL = { ONLINE_REGISTRATION: 'Online registration', ADMIN_CREATED: 'Admin created' } as const
 
@@ -145,6 +146,10 @@ function ProjectDialog({
                   <Typography>No snapshot recorded.</Typography>
                 )}
               </Box>
+              <ProjectActivities
+                projectId={detail.id}
+                enabledKeys={(snapshot?.components ?? []).filter((c) => c.enabled).map((c) => c.key)}
+              />
             </>
           )}
         </Stack>

@@ -109,6 +109,10 @@ model User {
   registrationsAsStudent          RegistrationRequest[]      @relation("RegistrationStudent")
   registrationsPreferred          RegistrationRequest[]      @relation("RegistrationPreferredLecturer")
   registrationEvents              RegistrationRequestEvent[]
+  reportVersions                  ProgressReportVersion[]
+  reportReviews                   ProgressReportReview[]
+  uploadedDocuments               ProjectDocument[]
+  documentReviews                 ProjectDocumentReview[]
 
   @@unique([email], map: "users_email_key")
   @@unique([id, universityId], map: "users_id_university_id_key")
@@ -336,6 +340,8 @@ model Project {
   supervisors          ProjectSupervisor[]
   snapshots            ProjectWorkflowSnapshot[]
   registrationRequests RegistrationRequest[]
+  progressReports      ProgressReport[]
+  documents            ProjectDocument[]
 
   @@unique([id, universityId, academicTermId], map: "projects_id_university_id_academic_term_id_key")
   @@index([universityId, academicTermId, status], map: "projects_university_id_academic_term_id_status_idx")
@@ -479,4 +485,129 @@ model RegistrationRequestEvent {
 
   @@index([requestId, createdAt], map: "registration_request_events_request_id_created_at_idx")
   @@map("registration_request_events")
+}
+
+enum SubmissionStatus {
+  SUBMITTED
+  REVISION_REQUESTED
+  APPROVED
+
+  @@map("submission_status")
+}
+
+enum ReviewDecision {
+  APPROVED
+  REVISION_REQUESTED
+
+  @@map("review_decision")
+}
+
+enum DocumentFileType {
+  PDF
+  DOC
+  DOCX
+
+  @@map("document_file_type")
+}
+
+// Milestone 6. One report per project and period; content and reviews are append-only history.
+model ProgressReport {
+  id             String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  projectId      String           @map("project_id") @db.Uuid
+  universityId   String           @map("university_id") @db.Uuid
+  academicTermId String           @map("academic_term_id") @db.Uuid
+  periodNumber   Int              @map("period_number")
+  periodStart    DateTime         @map("period_start") @db.Date
+  periodEnd      DateTime         @map("period_end") @db.Date
+  dueAt          DateTime         @map("due_at") @db.Timestamptz(3)
+  status         SubmissionStatus @default(SUBMITTED)
+  currentVersion Int              @default(1) @map("current_version")
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  project  Project                 @relation(fields: [projectId, universityId, academicTermId], references: [id, universityId, academicTermId], onDelete: Restrict, onUpdate: Restrict, map: "progress_reports_project_fkey")
+  versions ProgressReportVersion[]
+
+  @@unique([projectId, periodNumber], map: "progress_reports_project_id_period_number_key")
+  @@unique([id, universityId], map: "progress_reports_id_university_id_key")
+  @@index([universityId, status], map: "progress_reports_university_id_status_idx")
+  @@map("progress_reports")
+}
+
+model ProgressReportVersion {
+  reportId      String   @map("report_id") @db.Uuid
+  versionNumber Int      @map("version_number")
+  universityId  String   @map("university_id") @db.Uuid
+  content       String
+  submittedById String   @map("submitted_by") @db.Uuid
+  isLate        Boolean  @default(false) @map("is_late")
+  submittedAt   DateTime @default(now()) @map("submitted_at") @db.Timestamptz(3)
+
+  report      ProgressReport        @relation(fields: [reportId, universityId], references: [id, universityId], onDelete: Restrict, onUpdate: Restrict, map: "progress_report_versions_report_fkey")
+  submittedBy User                  @relation(fields: [submittedById, universityId], references: [id, universityId], onDelete: Restrict, onUpdate: Restrict, map: "progress_report_versions_submitter_fkey")
+  review      ProgressReportReview?
+
+  @@id([reportId, versionNumber])
+  @@map("progress_report_versions")
+}
+
+model ProgressReportReview {
+  id            String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  reportId      String         @map("report_id") @db.Uuid
+  versionNumber Int            @map("version_number")
+  universityId  String         @map("university_id") @db.Uuid
+  reviewerId    String         @map("reviewer_id") @db.Uuid
+  decision      ReviewDecision
+  feedback      String?
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  version  ProgressReportVersion @relation(fields: [reportId, versionNumber], references: [reportId, versionNumber], onDelete: Restrict, onUpdate: Restrict, map: "progress_report_reviews_version_fkey")
+  reviewer User                  @relation(fields: [reviewerId, universityId], references: [id, universityId], onDelete: Restrict, onUpdate: Restrict, map: "progress_report_reviews_reviewer_fkey")
+
+  @@unique([reportId, versionNumber], map: "progress_report_reviews_report_id_version_number_key")
+  @@map("progress_report_reviews")
+}
+
+// One row per uploaded version of the final document; file bytes live in private storage.
+model ProjectDocument {
+  id               String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  projectId        String           @map("project_id") @db.Uuid
+  universityId     String           @map("university_id") @db.Uuid
+  academicTermId   String           @map("academic_term_id") @db.Uuid
+  versionNumber    Int              @map("version_number")
+  originalFilename String           @map("original_filename") @db.VarChar(255)
+  fileType         DocumentFileType @map("file_type")
+  contentType      String           @map("content_type") @db.VarChar(150)
+  sizeBytes        Int              @map("size_bytes")
+  sha256           String           @db.Char(64)
+  storageKey       String           @map("storage_key") @db.VarChar(512)
+  uploadedById     String           @map("uploaded_by") @db.Uuid
+  status           SubmissionStatus @default(SUBMITTED)
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  project    Project                 @relation(fields: [projectId, universityId, academicTermId], references: [id, universityId, academicTermId], onDelete: Restrict, onUpdate: Restrict, map: "project_documents_project_fkey")
+  uploadedBy User                    @relation(fields: [uploadedById, universityId], references: [id, universityId], onDelete: Restrict, onUpdate: Restrict, map: "project_documents_uploader_fkey")
+  reviews    ProjectDocumentReview[]
+
+  @@unique([projectId, versionNumber], map: "project_documents_project_id_version_number_key")
+  @@unique([storageKey], map: "project_documents_storage_key_key")
+  @@unique([id, universityId], map: "project_documents_id_university_id_key")
+  @@index([universityId, status], map: "project_documents_university_id_status_idx")
+  @@map("project_documents")
+}
+
+model ProjectDocumentReview {
+  id           String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  documentId   String         @unique(map: "project_document_reviews_document_id_key") @map("document_id") @db.Uuid
+  universityId String         @map("university_id") @db.Uuid
+  reviewerId   String         @map("reviewer_id") @db.Uuid
+  decision     ReviewDecision
+  feedback     String?
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  document ProjectDocument @relation(fields: [documentId, universityId], references: [id, universityId], onDelete: Restrict, onUpdate: Restrict, map: "project_document_reviews_document_fkey")
+  reviewer User            @relation(fields: [reviewerId, universityId], references: [id, universityId], onDelete: Restrict, onUpdate: Restrict, map: "project_document_reviews_reviewer_fkey")
+
+  @@map("project_document_reviews")
 }

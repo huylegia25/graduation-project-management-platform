@@ -8,6 +8,7 @@ import {
   MIGRATION_5,
   MIGRATION_6,
   MIGRATION_7,
+  MIGRATION_8,
   migrationDirectories,
   migrationSql,
   replayMigrations,
@@ -91,6 +92,7 @@ describe('migration files', () => {
       MIGRATION_5,
       MIGRATION_6,
       MIGRATION_7,
+      MIGRATION_8,
     ]);
     expect(migrationSql(MIGRATION_1)).toContain('ENABLE ROW LEVEL SECURITY');
   });
@@ -372,6 +374,7 @@ describe('prisma migrate deploy on a fresh isolated database', () => {
       expect(deploy.output).toContain(MIGRATION_5);
       expect(deploy.output).toContain(MIGRATION_6);
       expect(deploy.output).toContain(MIGRATION_7);
+      expect(deploy.output).toContain(MIGRATION_8);
 
       const status = runPrisma(db, ['migrate', 'status']);
       expect(status.status, status.output).toBe(0);
@@ -395,6 +398,7 @@ describe('prisma migrate deploy on a fresh isolated database', () => {
           MIGRATION_5,
           MIGRATION_6,
           MIGRATION_7,
+          MIGRATION_8,
         ]);
         expect(rows.every((r) => r.finished_at && !r.rolled_back_at)).toBe(
           true,
