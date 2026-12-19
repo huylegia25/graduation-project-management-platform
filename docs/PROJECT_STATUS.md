@@ -733,3 +733,6 @@ See [OPEN_QUESTIONS.md](./OPEN_QUESTIONS.md).
 ## Milestone 3 (university and academic administration): IMPLEMENTED locally, NOT pushed
 
 Migration `20261219120000_create_academic_terms` verified on disposable PostgreSQL only; NOT applied to Supabase Development or Production. Features: university and University Admin management (Platform Admin), lecturer/student and academic term management (University Admin), web pages under `apps/web/src/features/admin`. Evidence, diagrams, test results and limitations: [reports/MILESTONE_3_EVIDENCE.md](./reports/MILESTONE_3_EVIDENCE.md). Decision: D-021. Pending: owner review, hosted Development migration, Preview verification, merge.
+### Milestone 3: owner decisions and Development migration
+
+Owner accepted the Milestone 3 decisions (temporary passwords with mandatory change, no e-mail; term statuses PLANNED/ACTIVE/CLOSED). Migration `20261219120000_create_academic_terms` was applied to Supabase Development only (verified; see section 10 of [reports/MILESTONE_3_EVIDENCE.md](./reports/MILESTONE_3_EVIDENCE.md)). Production has no database and is unchanged (Option A). The branch is pushed with a draft PR; merge awaits owner confirmation.

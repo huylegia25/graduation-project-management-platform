@@ -188,3 +188,13 @@ start rejected, then accepted). All succeeded.
 - Admin password reset reuses the existing session-revocation reason `PASSWORD_CHANGE`.
 - Frontend component tests for the new pages were not added; they were exercised by the browser run above.
 - Hosted Supabase migration, Preview verification and Production are pending owner approval.
+
+## 10. Owner decisions and hosted Development migration (actual results)
+
+Owner decisions (2026-12-19): administrator-provided temporary passwords with mandatory change and no e-mail delivery; term statuses PLANNED, ACTIVE, CLOSED; Development migration, branch push and draft PR approved. Production is untouched (Option A).
+
+Migration `20261219120000_create_academic_terms` was applied once with `prisma migrate deploy` to Supabase Development only (project `bmyr...dsbp`, session pooler 5432, strict TLS).
+- Preflight: `migrate status` showed 3 applied and exactly one pending migration; both connection URLs pointed to the same project.
+- Result: `migrate status` is up to date (4 migrations, none failed or rolled back); `migrate diff` datasource to schema reports no difference.
+- Catalog check (read-only): 9 columns, 3 indexes (primary key, unique university/code, university/status), constraints 1 PK + 1 FK + 3 CHECK, trigger `academic_terms_guard_update_trg` enabled, RLS enabled with no policies, no grants to PUBLIC/anon/authenticated/service_role, enum `term_status` = PLANNED, ACTIVE, CLOSED.
+- Data: `academic_terms` has 0 rows; no hosted synthetic accounts were seeded.
