@@ -42,7 +42,7 @@ Never commit secrets and never put secrets in `VITE_` variables.
 | `SWAGGER_ENABLED` | api | Config (optional) | `true` enables Swagger locally regardless of `NODE_ENV`; ignored on Vercel |
 | `SEED_EXPECTED_PROJECT_REF` | api | Config (per command) | 20-character Supabase Development project reference required by the seed CLI; pass it in the command environment, do not store it in `.env` |
 | `VITE_API_BASE_URL` | web | Public config | API base URL for the matching environment |
-| `VITE_AUTH_ENABLED` | web | Public config (optional) | Build-time flag. Only the value `false` replaces the sign-in form with an "unavailable" notice. Unset or any other value keeps sign-in enabled. Set `false` on the **Production** web project only while the Production API has no database (D-020); leave unset in Preview and Development. Not a security control. |
+| `VITE_AUTH_ENABLED` | web | Public config (optional) | Build-time flag. The value `false` displays the sign-in unavailable notice. Unset or any other value enables the form. Keep `false` on Production Web until API verification and owner approval. Leave unset in Preview and Development. API authentication is the security boundary. |
 | `AUTH_JWT_SECRET` / `AUTH_JWT_ISSUER` / `AUTH_JWT_AUDIENCE` | api | Secret / Config / Config | Required in every environment, including Production without a database (the API will not start without them). Production values must be independent of Development. |
 
 ### Private document storage (Development bucket setup, owner action)
@@ -153,8 +153,8 @@ Preview deployments are created for feature branches; `main` is Production.
   `VITE_API_BASE_URL` (Web, Preview) and redeploy, because both are read at build or start time.
 - Preview URLs sit behind Vercel Deployment Protection, so scripted requests without a bypass receive a Vercel
   authentication page (OQ-005); verify Previews in a signed-in browser.
-- **Production** uses Option A with `DATABASE_URL` unset and Web `VITE_AUTH_ENABLED=false`. The owner confirmed
-  both M8 deployments succeeded. Functional hosted verification is pending. The [Production handover runbook](docs/reports/PRODUCTION_HANDOVER.md)
-  covers isolated Supabase setup, operator-only migrations and bootstrap, Vercel activation, smoke tests and rollback.
+- **Production:** the API and Web are active against the isolated Supabase project. The owner verified the Platform Admin
+  browser flow. The [Production handover runbook](docs/reports/PRODUCTION_HANDOVER.md) records the activation checks,
+  remaining hosted smoke tests and Option A rollback.
 - `apps/api/src/main.ts` must keep `void bootstrap()` (no top-level `await`).
 - Migrations are never run automatically on deployment.

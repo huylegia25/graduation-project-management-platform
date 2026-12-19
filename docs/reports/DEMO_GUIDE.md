@@ -25,7 +25,7 @@ For a shorter alternative, use a published term with Topic Registration disabled
 
 ## Defense fixtures
 
-Use eight accounts to show all four roles, a two-student group invite, two distinct university configurations and real cross-tenant denial while both universities have active projects. The local walkthrough can use the disposable launcher. In an approved hosted environment, provision accounts through the application after the catalog and first Platform Admin are available. The fixture accounts, term and project names below are proposed synthetic data.
+The defense uses eight accounts to show all four roles, a two-student group and two university configurations. The two `[DEMO]` universities use synthetic identities and the existing Platform Admin provisions them through the application. The local walkthrough can use the disposable launcher.
 
 | Scope | Accounts | Configuration and demonstration |
 | --- | --- | --- |
@@ -33,7 +33,34 @@ Use eight accounts to show all four roles, a two-student group invite, two disti
 | Demo University A | One University Admin, one lecturer, two students | Publish an active term covering demo day with online registration and lecturer approval, `WEEKLY` reporting (allow late submissions for repeatable rehearsal), a PDF submission cap of 1 MiB, and completion requiring evaluation and both confirmation roles. Run the group invitation through completion and download. Add a second active term with online registration for the graduation restriction check. |
 | Demo University B | One University Admin, one lecturer, one student | Publish an active term with Topic Registration disabled and `BIWEEKLY` reporting. Use direct creation through University Admin and assign the lecturer and student. Show the biweekly schedule and use the B student for denial checks against A's project, document and notice. |
 
-Use reserved synthetic identifiers such as `student.a@example.test` and `student.b@example.test`. Give each account an independently generated temporary password over a private channel and complete the required first-login change. Rehearse with a small synthetic PDF and separate browser profiles. Keep synthetic data in the approved environment. Use local fixtures if protected Preview blocks browser access or the owner keeps Production on Option A. The [Production handover runbook](PRODUCTION_HANDOVER.md) contains the activation gates and hosted smoke checklist.
+Use reserved synthetic identifiers and independent passwords. Keep the final credentials in the owner's vault and use separate browser profiles or sign out between roles. The [Production handover runbook](PRODUCTION_HANDOVER.md) contains the hosted smoke record.
+
+### Production demo accounts
+
+| Tenant | Role | Sign-in identifier |
+| --- | --- | --- |
+| Platform | Platform Admin | Existing bootstrapped account in the owner's vault |
+| Demo University A | University Admin | `defense.admin.a@example.test` |
+| Demo University A | Lecturer | `defense.lecturer.a@example.test` |
+| Demo University A | Student representative | `defense.student.a@example.test` |
+| Demo University A | Group member | `defense.member.a@example.test` |
+| Demo University B | University Admin | `defense.admin.b@example.test` |
+| Demo University B | Lecturer | `defense.lecturer.b@example.test` |
+| Demo University B | Student | `defense.student.b@example.test` |
+
+### Production defense walkthrough
+
+1. Open the stable [Production Web](https://graduation-project-management-platf-rose.vercel.app) domain. Use the Platform Admin's Universities list to show `[DEMO] University A - Online workflow` and `[DEMO] University B - Direct workflow`.
+2. Sign in as `defense.student.b@example.test` and open My projects → `[DEMO] Biweekly Archive Workflow - Active`. Show the active project and biweekly reporting schedule. The University B administrator created it directly with Topic Registration disabled. Keep it active for the defense.
+3. Use a separate session for `defense.member.a@example.test`. From My projects, open the completed `[DEMO] Group Library Workflow`. Show the evaluation and approved report in read-only history, download `synthetic-defense-report.pdf` and open Notifications to show the completion notice. The student's graduated status blocks new registration. [Hosted results](PRODUCTION_HANDOVER.md#focused-hosted-demo-result)
+4. Use the University Admin and Lecturer accounts if you need to show the published workflows and assigned projects. Preserve the two projects and the graduation state for repeated walkthroughs. Use the disposable local walkthrough if you need to replay an invitation or project completion from the start.
+
+### Hosted screenshot checklist
+
+1. `prod-01-completed-private-pdf.png` — From the Production Web domain, show University A's completed, read-only project and its authorized synthetic PDF download. Keep browser developer tools, tokens and credentials out of the capture.
+2. `prod-02-active-biweekly.png` — From the Production Web domain, show University B's active project with its biweekly reporting schedule. This records the second configuration available for the live defense.
+
+Use the existing M3–M8 screenshots for earlier administration, workflow, registration, reporting, completion and dashboard steps. These two Production captures are pending; the hosted API outcomes are already recorded.
 
 ## API reference
 
@@ -51,7 +78,7 @@ The OpenAPI UI is at `/api/v1/docs` and JSON at `/api/v1/docs-json` on eligible 
 
 ## Hosted Preview after owner approval
 
-Use the existing Vercel Web and API projects with a matching branch Preview pair. Reuse Supabase Development with a dedicated synthetic demo university and demo-only files if the owner approves logical isolation within that database. If physical isolation is required, use a separate demo Supabase project only if the owner approves and a Free slot is available. Keep Production on Option A. Supabase Free currently allows two active projects within its eligibility limits, 500 MB database and 1 GB file storage per project, and may pause after a week of inactivity. Vercel Hobby is free for eligible personal, non-commercial use within its limits. Reusing the existing eligible setup can cost $0. Confirm available capacity and wake the database before the presentation. [Supabase pricing](https://supabase.com/pricing) · [Supabase Free project limits](https://supabase.com/docs/guides/platform/billing-on-supabase) · [Vercel Hobby](https://vercel.com/docs/plans/hobby)
+For a separate invited rehearsal, use the existing Vercel Web and API projects with a matching branch Preview pair. Reuse Supabase Development with a dedicated synthetic demo university and demo-only files if the owner approves logical isolation within that database. If physical isolation is required, use a separate demo Supabase project only if the owner approves and a Free slot is available. Keep Preview isolated from Production. Supabase Free currently allows two active projects within its eligibility limits, 500 MB database and 1 GB file storage per project, and may pause after a week of inactivity. Vercel Hobby is free for eligible personal, non-commercial use within its limits. Reusing the existing eligible setup can cost $0. Confirm available capacity and wake the database before the presentation. [Supabase pricing](https://supabase.com/pricing) · [Supabase Free project limits](https://supabase.com/docs/guides/platform/billing-on-supabase) · [Vercel Hobby](https://vercel.com/docs/plans/hobby)
 
 1. **Confirm the migration target.** Use the Supabase transaction pooler in API runtime `DATABASE_URL` and the session pooler or direct connection in operator-only `DIRECT_URL`. Confirm both references identify the approved non-Production project before any write. From `apps/api`, run `npx prisma migrate status`. The verified Development project is current with ten migrations, including `20261225120000_create_notifications`. An empty dedicated project needs all ten migrations. For a newly approved target, run `npx prisma migrate deploy` after confirming the pending history, then `npx prisma migrate status` and `npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code`. Preserve the approved Data API settings and existing grants. [Supabase pooling](https://supabase.com/docs/guides/database/connecting-to-postgres/pooling-and-limits) · [Prisma 7 pooler configuration](https://www.prisma.io/docs/orm/v7/prisma-client/setup-and-configuration/databases-connections/pgbouncer)
 2. **Prepare the catalog and demo accounts.** Build the API locally. Reuse the existing catalog and Platform Admin where available. For an empty approved demo project, use the guarded seed and bootstrap dry runs, followed by their separately approved apply commands with `SEED_EXPECTED_PROJECT_REF`. Use the Platform Admin to provision the demo university and the University Admin to provision lecturer and student accounts. Distribute temporary credentials privately, change them at first login and use synthetic records throughout. [Seed and bootstrap commands](../../README.md#database-migrations-and-seed)
@@ -67,6 +94,6 @@ The M8 migration is applied and verified on Supabase Development. The intended a
 | Option | Audience and cost | Remaining configuration |
 | --- | --- | --- |
 | Existing protected Preview | Owner-led or invited review. Reuse the existing deployment and Development database at no additional cost within plan limits. | Verify the latest Web/API Preview pairing, exact CORS and browser access to both projects. Authorize synthetic accounts and private Development storage. A successful deployment check alone gives no evidence of authenticated browser access. |
-| Public Production domains with isolated data | External reviewers can open a stable URL without a Vercel sign-in when the Production-domain protection policy permits it. Academic actions still require application login. An available eligible Supabase Free slot can avoid a paid upgrade. | Owner approval is pending. Follow the [Production handover runbook](PRODUCTION_HANDOVER.md) for isolated Supabase, operator provisioning, Vercel settings, verification and rollback. |
+| Public Production domains with isolated data | External reviewers can open a stable URL when the Production-domain protection policy permits it. Academic actions require application login. | The owner approved the Production defense fixtures. Use the [Production walkthrough](#production-defense-walkthrough) and retain the approved demo records. |
 
-Prefer protected Preview for an invited walkthrough and a disposable local fallback. If a public URL is required, choose isolated Production only after owner approval. Supabase Free has project/usage limits and can pause after inactivity. Vercel Hobby is for eligible personal, non-commercial use. Its one Sharable Link allowance does not inherently solve two-origin API access. [Supabase pricing](https://supabase.com/pricing) · [Vercel Hobby](https://vercel.com/docs/plans/hobby) · [Deployment Protection](https://vercel.com/docs/deployment-protection) · [Sharable Links](https://vercel.com/docs/deployment-protection/methods-to-bypass-deployment-protection/sharable-links)
+Keep the disposable local walkthrough available as a fallback. Supabase Free has project and usage limits and can pause after inactivity. Vercel Hobby is for eligible personal, non-commercial use. [Supabase pricing](https://supabase.com/pricing) · [Vercel Hobby](https://vercel.com/docs/plans/hobby) · [Deployment Protection](https://vercel.com/docs/deployment-protection)
