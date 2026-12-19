@@ -1,0 +1,103 @@
+/**
+ * Local weak-password data for the new-password policy (D-015). Nothing here is
+ * copied from a third-party corpus (such as breach dumps or published
+ * "top N" lists): these are short, generic English words and keyboard rows
+ * written by the project team, so there is no external licence to carry and no
+ * data to refresh. The project licence applies. Passwords are never sent to an
+ * external service for checking.
+ *
+ * The policy minimum is 15 characters, so only long weak passwords matter:
+ * the checks below reject passwords that are made up entirely of these words
+ * (ignoring case, digits and punctuation), repetitions of a short unit, and
+ * straight character sequences.
+ */
+export const COMMON_BASE_WORDS: readonly string[] = [
+  'password',
+  'passw0rd',
+  'passwd',
+  'pass',
+  'letmein',
+  'welcome',
+  'admin',
+  'administrator',
+  'root',
+  'login',
+  'master',
+  'secret',
+  'qwerty',
+  'qwertyuiop',
+  'asdfghjkl',
+  'zxcvbnm',
+  'azerty',
+  'qazwsx',
+  'iloveyou',
+  'monkey',
+  'dragon',
+  'football',
+  'baseball',
+  'princess',
+  'sunshine',
+  'superman',
+  'batman',
+  'trustno',
+  'shadow',
+  'freedom',
+  'whatever',
+  'changeme',
+  'default',
+  'guest',
+  'user',
+  'test',
+  'testing',
+  'hello',
+  'abc',
+  'abcdef',
+  'abcdefgh',
+  'one',
+  'two',
+  'three',
+  'four',
+  'five',
+  'summer',
+  'winter',
+  'spring',
+  'autumn',
+  'internet',
+  'computer',
+  'student',
+  'teacher',
+  'lecturer',
+  'university',
+  'college',
+  'school',
+  'graduation',
+  'project',
+  'platform',
+  'management',
+  'capstone',
+  'thesis',
+  'vietnam',
+  'hanoi',
+  'saigon',
+  'love',
+  'baby',
+  'angel',
+  'forever',
+  'newyork',
+  'google',
+  'microsoft',
+  'windows',
+  'linux',
+  'ubuntu',
+  'nestjs',
+  'react',
+  'postgres',
+];
+
+/** Terms specific to this application; also rejected as substrings. */
+export const APPLICATION_TERMS: readonly string[] = [
+  'graduationproject',
+  'graduationplatform',
+  'projectmanagement',
+  'capstoneproject',
+];

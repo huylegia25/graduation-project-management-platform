@@ -1,6 +1,8 @@
 import { Controller, Get } from '@nestjs/common';
 import { AppService } from './app.service.js';
+import { PublicRoute } from './authorization/index.js';
 
+@PublicRoute()
 @Controller()
 export class AppController {
   constructor(private readonly appService: AppService) {}

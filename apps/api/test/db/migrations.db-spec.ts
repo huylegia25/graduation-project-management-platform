@@ -3,6 +3,7 @@ import {
   createTestDatabase,
   MIGRATION_1,
   MIGRATION_2,
+  MIGRATION_3,
   migrationDirectories,
   migrationSql,
   replayMigrations,
@@ -77,8 +78,12 @@ async function canAs(
 }
 
 describe('migration files', () => {
-  it('are exactly the two approved migrations, in order', () => {
-    expect(migrationDirectories()).toEqual([MIGRATION_1, MIGRATION_2]);
+  it('are exactly the three approved migrations, in order', () => {
+    expect(migrationDirectories()).toEqual([
+      MIGRATION_1,
+      MIGRATION_2,
+      MIGRATION_3,
+    ]);
     expect(migrationSql(MIGRATION_1)).toContain('ENABLE ROW LEVEL SECURITY');
   });
 });
@@ -347,13 +352,14 @@ describe('migration 2 scenarios', () => {
 });
 
 describe('prisma migrate deploy on a fresh isolated database', () => {
-  it('applies both migrations and secures _prisma_migrations', async () => {
+  it('applies all migrations and secures _prisma_migrations', async () => {
     const db = await createTestDatabase();
     try {
       const deploy = runPrisma(db, ['migrate', 'deploy']);
       expect(deploy.status, deploy.output).toBe(0);
       expect(deploy.output).toContain(MIGRATION_1);
       expect(deploy.output).toContain(MIGRATION_2);
+      expect(deploy.output).toContain(MIGRATION_3);
 
       const status = runPrisma(db, ['migrate', 'status']);
       expect(status.status, status.output).toBe(0);
@@ -372,6 +378,7 @@ describe('prisma migrate deploy on a fresh isolated database', () => {
         expect(rows.map((r) => r.migration_name)).toEqual([
           MIGRATION_1,
           MIGRATION_2,
+          MIGRATION_3,
         ]);
         expect(rows.every((r) => r.finished_at && !r.rolled_back_at)).toBe(
           true,

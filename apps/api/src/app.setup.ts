@@ -1,4 +1,5 @@
 import { Logger, type INestApplication } from '@nestjs/common';
+import { noStore } from './auth/no-store.middleware.js';
 import { AllExceptionsFilter } from './common/all-exceptions.filter.js';
 import { createValidationPipe } from './common/validation.js';
 import { parseAllowedOrigins } from './config/allowed-origins.js';
@@ -18,13 +19,17 @@ export function configureApp(app: INestApplication): void {
     );
   }
 
-  // Credentials are not enabled: authentication is not implemented yet.
+  // Credentials (cookies) stay disabled: bearer tokens travel in the Authorization header.
   app.enableCors({
     origin: origins.length > 0 ? origins : false,
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
     maxAge: 600,
   });
+
+  // Runs before the body parser so even malformed-body errors on the
+  // authentication routes are not cacheable.
+  app.use(`/${API_PREFIX}/auth`, noStore);
 
   app.useGlobalPipes(createValidationPipe());
   app.useGlobalFilters(new AllExceptionsFilter());

@@ -61,6 +61,10 @@ $ npm run test:e2e
 $ npm run test:cov
 ```
 
+### Disposable local integration environment
+
+`npm run local:integration` starts an embedded loopback-only PostgreSQL (real migrations, synthetic users), and the built API (`npm run build` first). It reads no `.env`, never touches hosted databases, and cleans up on Ctrl+C; `npm run local:integration:stop` removes leftovers.
+
 ## Deployment
 
 When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.

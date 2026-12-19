@@ -32,6 +32,8 @@ Never commit secrets and never put secrets in `VITE_` variables.
 | `SWAGGER_ENABLED` | api | Config (optional) | `true` enables Swagger locally regardless of `NODE_ENV`; ignored on Vercel |
 | `SEED_EXPECTED_PROJECT_REF` | api | Config (per command) | 20-character Supabase Development project reference required by the seed CLI; pass it in the command environment, do not store it in `.env` |
 | `VITE_API_BASE_URL` | web | Public config | API base URL for the matching environment |
+| `VITE_AUTH_ENABLED` | web | Public config (optional) | Build-time flag. Only the value `false` replaces the sign-in form with an "unavailable" notice. Unset or any other value keeps sign-in enabled. Set `false` on the **Production** web project only while the Production API has no database (D-020); leave unset in Preview and Development. Not a security control. |
+| `AUTH_JWT_SECRET` / `AUTH_JWT_ISSUER` / `AUTH_JWT_AUDIENCE` | api | Secret / Config / Config | Required in every environment, including Production without a database (the API will not start without them). Production values must be independent of Development. |
 
 Development and Preview use Supabase Development; Production has **no** database configured in Milestone 1
 (OQ-003) and must never receive Development credentials.
@@ -75,6 +77,16 @@ cd apps/web && npm run lint && npm run build
   and removes it afterwards. Verified on Windows with Node.js 24; Linux and macOS are not verified. It does not
   replace the Supabase TLS and pooler checks, which remain hosted/manual (D-012).
 
+## Authentication (Milestone 2, in progress)
+
+The authentication module (`apps/api/src/auth`: login, refresh, logout, logout-all, me, change-password under
+`/api/v1/auth`, persistent refresh-token store, password policy) is **active in `AppModule`** (S4, local). The
+`AuthenticationGuard` and a deny-by-default `AuthorizationGuard` are global: a route without an explicit policy
+(`@PublicRoute()`, `@Authenticated()` or `@Roles(...)`) is denied. Design, route matrix and tenant rules: D-013 to
+D-016 in [docs/DECISIONS.md](./docs/DECISIONS.md). The API **requires**
+`AUTH_JWT_SECRET` (Secret), `AUTH_JWT_ISSUER` and `AUTH_JWT_AUDIENCE` (Config) in every environment, including
+Production, and refuses to start without them. Never commit real values.
+
 ## API documentation (Swagger)
 
 Swagger UI is at `/api/v1/docs` and the OpenAPI JSON at `/api/v1/docs-json`. They are available only in
@@ -85,7 +97,7 @@ any unknown environment (D-010, D-011).
 ## Database migrations and seed
 
 Prisma 7 is pinned (`prisma.config.ts` reads `DIRECT_URL`, with strict TLS for non-loopback hosts). The
-schema history is in `apps/api/prisma/migrations` (two migrations). Migrations and seeds are **never run
+schema history is in `apps/api/prisma/migrations` (three migrations; the third creates the authentication tables). Migrations and seeds are **never run
 automatically** (not by the build, a deployment, or the application) and require explicit owner approval.
 
 ```bash
@@ -102,6 +114,16 @@ The seed CLI refuses to run when `NODE_ENV=production`, on Vercel, when `SEED_EX
 or when `DIRECT_URL` and `DATABASE_URL` do not both target that project, and it has no loopback exception. It is
 idempotent, never updates or deletes rows, and aborts on any conflict. Details: D-007 to D-009, D-012 and
 [docs/database/ERD.md](./docs/database/ERD.md).
+
+### First Platform Admin bootstrap (manual CLI)
+
+```bash
+npm run build
+SEED_EXPECTED_PROJECT_REF=<dev-project-ref> npm run db:bootstrap-admin:dry-run   # default: prompts, validates, writes nothing
+SEED_EXPECTED_PROJECT_REF=<dev-project-ref> npm run db:bootstrap-admin:apply     # only after explicit approval
+```
+
+Same target guard as the seed (Supabase Development only; refuses Production and Vercel). Email, name and password are entered interactively (the password is not echoed and is never taken from arguments or environment). It creates one `PLATFORM_ADMIN` with `must_change_password = true` and refuses if any Platform Admin already exists. After the first login the password must be changed via `POST /api/v1/auth/change-password`. See D-017.
 
 ## Deployment (Vercel)
 

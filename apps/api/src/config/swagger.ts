@@ -60,6 +60,7 @@ export function setupSwagger(
         'Available in Development and Preview only.',
     )
     .setVersion('1.0')
+    .addBearerAuth()
     .build();
 
   SwaggerModule.setup(
