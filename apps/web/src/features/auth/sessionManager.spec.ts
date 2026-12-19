@@ -316,7 +316,7 @@ describe('stale asynchronous results', () => {
     expect(await request).toEqual({ ok: false, kind: 'unauthenticated' })
     expect(await logout).toEqual({
       localSignOut: true,
-      serverRevocation: 'confirmed',
+      serverRevocation: 'acknowledged',
     })
     expect(session.getState().status).toBe('anonymous')
     expect(api.logout).toHaveBeenCalledWith('refresh-2')
@@ -342,8 +342,38 @@ describe('stale asynchronous results', () => {
     refresh.resolve(ok(pair(2)))
     await request
 
-    expect((await logout).serverRevocation).toBe('failed')
+    expect((await logout).serverRevocation).toBe('unconfirmed')
   })
+
+  it.each([
+    ['network failure', { ok: false, kind: 'network' } as const, 'unconfirmed'],
+    [
+      'malformed response',
+      { ok: false, kind: 'invalid-response' } as const,
+      'unconfirmed',
+    ],
+    ['server error', http(503), 'unconfirmed'],
+    ['rejected refresh token', http(401), 'acknowledged'],
+  ] as const)(
+    'logout during a refresh that ends in %s never restores the session',
+    async (_name, refreshResult, expected) => {
+      const { api, session } = await signedIn()
+      const refresh = deferred<ApiResult<TokenPair>>()
+      api.send.mockResolvedValueOnce(http(401))
+      api.refresh.mockReturnValueOnce(refresh.promise)
+
+      const request = session.request('/data', GET)
+      await vi.waitFor(() => expect(api.refresh).toHaveBeenCalledTimes(1))
+      const logout = session.logout()
+      refresh.resolve(refreshResult)
+
+      expect(await request).toEqual({ ok: false, kind: 'unauthenticated' })
+      expect((await logout).serverRevocation).toBe(expected)
+      expect(session.getState().status).toBe('anonymous')
+      expect(api.logout).toHaveBeenCalledTimes(1)
+      expect(api.logout).toHaveBeenCalledWith('refresh-1')
+    },
+  )
 
   it('discards a login that finished after logout and revokes its session', async () => {
     const api = createFakeApi()
@@ -431,7 +461,7 @@ describe('logout and logout-all', () => {
 
     expect(await session.logout()).toEqual({
       localSignOut: true,
-      serverRevocation: 'confirmed',
+      serverRevocation: 'acknowledged',
     })
     expect(api.logout).toHaveBeenCalledWith('refresh-1')
     expect(session.getState().status).toBe('anonymous')
@@ -443,7 +473,7 @@ describe('logout and logout-all', () => {
 
     expect(await session.logout()).toEqual({
       localSignOut: true,
-      serverRevocation: 'failed',
+      serverRevocation: 'unconfirmed',
     })
     expect(session.getState().status).toBe('anonymous')
   })
@@ -476,6 +506,156 @@ describe('logout and logout-all', () => {
     api.send.mockResolvedValueOnce(http(503))
 
     expect(await session.logoutAll()).toMatchObject({ ok: false, status: 503 })
+    expect(session.getState().status).toBe('authenticated')
+  })
+})
+
+describe('replay policy', () => {
+  it('refreshes but does not resend a POST that is not explicitly replayable', async () => {
+    const { api, session } = await signedIn()
+    api.send.mockResolvedValue(http(401))
+    api.refresh.mockResolvedValueOnce(ok(pair(2)))
+
+    const result = await session.request('/mutate', {
+      method: 'POST',
+      body: { value: 1 },
+    })
+
+    expect(result).toMatchObject({ ok: false, kind: 'http', status: 401 })
+    expect(api.send).toHaveBeenCalledTimes(1)
+    expect(api.refresh).toHaveBeenCalledTimes(1)
+    expect(session.getState().status).toBe('authenticated')
+  })
+
+  it('resends an explicitly replayable POST exactly once', async () => {
+    const { api, session } = await signedIn()
+    api.send.mockResolvedValue(http(401))
+    api.refresh.mockResolvedValueOnce(ok(pair(2)))
+
+    await session.request('/idempotent', {
+      method: 'POST',
+      body: { value: 1 },
+      replayable: true,
+    })
+
+    expect(api.send).toHaveBeenCalledTimes(2)
+    expect(api.refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not resend a non-replayable POST that lost a refresh race either', async () => {
+    const { api, session } = await signedIn()
+    const late = deferred<ApiResult<unknown>>()
+    api.send.mockImplementation(async (path, options) => {
+      if (path === '/late' && options.accessToken === 'access-1') {
+        return late.promise
+      }
+      return options.accessToken === 'access-1' ? http(401) : ok({})
+    })
+    api.refresh.mockResolvedValueOnce(ok(pair(2)))
+
+    const slow = session.request('/late', { method: 'POST', body: {} })
+    await session.request('/fast', GET)
+    late.resolve(http(401))
+
+    expect(await slow).toMatchObject({ status: 401 })
+    expect(api.refresh).toHaveBeenCalledTimes(1)
+    expect(
+      api.send.mock.calls.filter(([path]) => path === '/late'),
+    ).toHaveLength(1)
+  })
+})
+
+describe('overlapping mutations', () => {
+  it('does not resend an old user request under a different user session', async () => {
+    const { api, session } = await signedIn()
+    const pending = deferred<ApiResult<unknown>>()
+    api.send.mockReturnValueOnce(pending.promise)
+
+    const request = session.request('/data', GET)
+    await session.logout()
+    api.login.mockResolvedValueOnce(
+      ok(loginOf(7, { ...USER, id: '00000000-0000-4000-8000-0000000000aa' })),
+    )
+    await session.login('other@example.test', 'synthetic-password')
+    pending.resolve(http(401))
+
+    expect(await request).toEqual({ ok: false, kind: 'unauthenticated' })
+    expect(api.send).toHaveBeenCalledTimes(1)
+  })
+
+  it('cleanup of a superseded login never revokes the newer session', async () => {
+    const api = createFakeApi()
+    const slow = deferred<ApiResult<LoginResponse>>()
+    api.login
+      .mockReturnValueOnce(slow.promise)
+      .mockResolvedValueOnce(ok(loginOf(2)))
+    const session = createSessionManager(api)
+
+    const first = session.login('a@example.test', 'x')
+    await session.login('b@example.test', 'y')
+    slow.resolve(ok(loginOf(1)))
+    await first
+
+    expect(api.logout.mock.calls).toEqual([['refresh-1']])
+    expect(session.getState().status).toBe('authenticated')
+  })
+
+  it('a logout-all that completes first discards a login still in progress', async () => {
+    const { api, session } = await signedIn()
+    const login = deferred<ApiResult<LoginResponse>>()
+    api.login.mockReturnValueOnce(login.promise)
+    api.send.mockResolvedValueOnce(ok(null, 204))
+
+    const pendingLogin = session.login('other@example.test', 'x')
+    await session.logoutAll()
+    login.resolve(ok(loginOf(4)))
+
+    expect(await pendingLogin).toEqual({ ok: false, kind: 'unauthenticated' })
+    expect(session.getState().status).toBe('anonymous')
+    expect(api.logout).toHaveBeenCalledWith('refresh-4')
+  })
+
+  it('a stale identity snapshot cannot lift a newer password-change restriction', async () => {
+    const { api, session } = await signedIn()
+    const identity = deferred<ApiResult<unknown>>()
+    api.send
+      .mockReturnValueOnce(identity.promise)
+      .mockResolvedValueOnce(http(403, 'PASSWORD_CHANGE_REQUIRED'))
+
+    const load = session.loadIdentity()
+    await session.request('/data', GET)
+    identity.resolve(ok(USER))
+    await load
+
+    expect(session.getState().status).toBe('password-change-required')
+  })
+
+  it('applies only the latest of overlapping identity loads', async () => {
+    const { api, session } = await signedIn()
+    const older = deferred<ApiResult<unknown>>()
+    const newer = deferred<ApiResult<unknown>>()
+    api.send
+      .mockReturnValueOnce(older.promise)
+      .mockReturnValueOnce(newer.promise)
+
+    const first = session.loadIdentity()
+    const second = session.loadIdentity()
+    newer.resolve(ok({ ...USER, fullName: 'Newer' }))
+    await second
+    older.resolve(ok({ ...USER, fullName: 'Older' }))
+    await first
+
+    expect(session.getState()).toMatchObject({ user: { fullName: 'Newer' } })
+  })
+
+  it('does not clear the session when logout-all is answered with an unexpected status', async () => {
+    const { api, session } = await signedIn()
+    api.send.mockResolvedValueOnce(ok({}, 200))
+
+    expect(await session.logoutAll()).toEqual({
+      ok: false,
+      kind: 'invalid-response',
+    })
     expect(session.getState().status).toBe('authenticated')
   })
 })

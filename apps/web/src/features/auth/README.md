@@ -25,9 +25,11 @@ Error body: `{statusCode, error, message, path, timestamp, code?, details?}`. `c
 
 - States: `anonymous`, `authenticated`, `password-change-required` (exposed state contains the user only, never tokens).
 - A `generation` counter identifies the session. Sign-out, successful login, refresh failure and password change bump it; any async result from an older generation is discarded (and a discarded login or refresh result is revoked best-effort).
-- One refresh flight per generation. Concurrent 401s share it; a request whose token was already replaced retries with the new pair without refreshing again. At most one retry; a second 401 is returned as is.
+- One refresh flight per generation. Concurrent 401s share it; a request whose token was already replaced retries with the new pair without refreshing again. At most one retry; a second 401 is returned as is. Only GET (or a request explicitly marked `replayable`) is sent again; any other request still triggers the refresh but its 401 is returned to the caller.
+- Success statuses are exact (200 with a validated payload, or 204); user payloads must satisfy the role/university invariant; only the known error code and sanitized validation identifiers are kept.
 - Refresh failure of any kind clears the session (fail closed).
-- `logout()` clears locally first, waits for an in-flight refresh so its orphaned token is revoked, then reports `serverRevocation`.
+- `logout()` clears locally first, waits for an in-flight refresh so its orphaned token is revoked, then reports `serverRevocation` (`acknowledged` means a 204 only; `unconfirmed` also covers an interrupted refresh whose new token may be live).
+- Server-side revocation (`logout-all`, change-password) is not transactionally linked to a concurrent login; local generation checks only guarantee the local session, and a revoked token self-heals through the next 401 and failed refresh.
 
 ## Tests
 

@@ -1,4 +1,4 @@
-/** Contracts mirrored from apps/api/src/auth (AuthController and dto/auth.dto.ts). */
+﻿/** Contracts mirrored from apps/api/src/auth (AuthController and dto/auth.dto.ts). */
 
 export const USER_ROLES = [
   'PLATFORM_ADMIN',
@@ -65,12 +65,17 @@ export type SessionState =
   | { status: 'authenticated'; user: AuthenticatedUser }
   | { status: 'password-change-required'; user: AuthenticatedUser }
 
-export type ServerRevocation = 'confirmed' | 'failed' | 'not-applicable'
+/**
+ * `acknowledged`: the server answered the logout request with 204. The backend
+ * logout is idempotent and answers 204 for unknown, spent or revoked tokens, so
+ * this is NOT proof that a live session was revoked. `unconfirmed`: the request
+ * failed, or a token issued by an interrupted refresh may remain valid.
+ */
+export type ServerRevocation = 'acknowledged' | 'unconfirmed' | 'not-applicable'
 
 export interface LogoutOutcome {
   /** The local session is always cleared by logout. */
   localSignOut: true
-  /** Whether the server confirmed that the session was revoked. */
   serverRevocation: ServerRevocation
 }
 
@@ -82,19 +87,37 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+// Visible ASCII only: the value is sent in a header or JSON body and never decoded.
+const TOKEN_CHARS = /^[\x21-\x7e]+$/
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const MAX_ACCESS_TOKEN_LENGTH = 8192
+// Same bounds as the backend RefreshTokenDto, so a received token can be sent back.
+const MIN_REFRESH_TOKEN_LENGTH = 16
+const MAX_REFRESH_TOKEN_LENGTH = 256
+const KNOWN_ERROR_CODES: readonly string[] = [PASSWORD_CHANGE_REQUIRED]
+const SAFE_IDENTIFIER = /^[A-Za-z][A-Za-z0-9_.]{0,63}$/
+const MAX_DETAILS = 20
+const MAX_RULES = 10
+
 export function parseAuthenticatedUser(value: unknown): AuthenticatedUser | null {
   if (!isRecord(value)) return null
   const { id, email, fullName, role, universityId, mustChangePassword } = value
   if (
     typeof id !== 'string' ||
+    !UUID.test(id) ||
     typeof email !== 'string' ||
     typeof fullName !== 'string' ||
     !isUserRole(role) ||
-    !(universityId === null || typeof universityId === 'string') ||
     typeof mustChangePassword !== 'boolean'
   ) {
     return null
   }
+  // Tenancy invariant of the backend schema: only PLATFORM_ADMIN has no university.
+  if (role === 'PLATFORM_ADMIN') {
+    if (universityId !== null) return null
+    return { id, email, fullName, role, universityId: null, mustChangePassword }
+  }
+  if (typeof universityId !== 'string' || !UUID.test(universityId)) return null
   return { id, email, fullName, role, universityId, mustChangePassword }
 }
 
@@ -103,11 +126,16 @@ export function parseTokenPair(value: unknown): TokenPair | null {
   const { accessToken, refreshToken, tokenType, expiresIn } = value
   if (
     typeof accessToken !== 'string' ||
-    accessToken === '' ||
+    accessToken.length > MAX_ACCESS_TOKEN_LENGTH ||
+    !TOKEN_CHARS.test(accessToken) ||
     typeof refreshToken !== 'string' ||
-    refreshToken === '' ||
+    refreshToken.length < MIN_REFRESH_TOKEN_LENGTH ||
+    refreshToken.length > MAX_REFRESH_TOKEN_LENGTH ||
+    !TOKEN_CHARS.test(refreshToken) ||
     tokenType !== 'Bearer' ||
-    typeof expiresIn !== 'number'
+    typeof expiresIn !== 'number' ||
+    !Number.isInteger(expiresIn) ||
+    expiresIn <= 0
   ) {
     return null
   }
@@ -120,25 +148,33 @@ export function parseLoginResponse(value: unknown): LoginResponse | null {
   return tokens && user ? { ...tokens, user } : null
 }
 
+/** Keeps only the known machine-readable code and sanitized validation identifiers. */
 export function parseErrorBody(status: number, body: unknown): HttpFailure {
   const failure: HttpFailure = { kind: 'http', status }
   if (!isRecord(body)) return failure
-  if (typeof body.code === 'string' && /^[A-Z_]{1,64}$/.test(body.code)) {
+  if (typeof body.code === 'string' && KNOWN_ERROR_CODES.includes(body.code)) {
     failure.code = body.code
   }
   if (Array.isArray(body.details)) {
     const details: ValidationDetail[] = []
-    for (const entry of body.details) {
+    for (const entry of body.details.slice(0, MAX_DETAILS)) {
       if (
         isRecord(entry) &&
-        (entry.field === null || typeof entry.field === 'string') &&
-        Array.isArray(entry.rules) &&
-        entry.rules.every((rule) => typeof rule === 'string')
+        (entry.field === null ||
+          (typeof entry.field === 'string' && SAFE_IDENTIFIER.test(entry.field))) &&
+        Array.isArray(entry.rules)
       ) {
-        details.push({ field: entry.field, rules: entry.rules as string[] })
+        const rules = entry.rules
+          .slice(0, MAX_RULES)
+          .filter(
+            (rule): rule is string =>
+              typeof rule === 'string' && SAFE_IDENTIFIER.test(rule),
+          )
+        details.push({ field: entry.field, rules })
       }
     }
     if (details.length > 0) failure.details = details
   }
   return failure
 }
+

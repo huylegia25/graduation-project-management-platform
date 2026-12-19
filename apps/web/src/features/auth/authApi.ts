@@ -40,19 +40,23 @@ export interface AuthApi {
   ): Promise<ApiResult<null>>
 }
 
+/** Success is an exact status: a proxy or protection page answering 2xx must not count. */
 function validate<T>(
   result: ApiResult<unknown>,
   parse: (value: unknown) => T | null,
 ): ApiResult<T> {
   if (!result.ok) return result
-  const data = parse(result.data)
+  const data = result.status === 200 ? parse(result.data) : null
   return data === null
     ? { ok: false, kind: 'invalid-response' }
     : { ok: true, status: result.status, data }
 }
 
 function expectNoContent(result: ApiResult<unknown>): ApiResult<null> {
-  return result.ok ? { ok: true, status: result.status, data: null } : result
+  if (!result.ok) return result
+  return result.status === 204
+    ? { ok: true, status: 204, data: null }
+    : { ok: false, kind: 'invalid-response' }
 }
 
 export function createAuthApi(options: AuthApiOptions = {}): AuthApi {

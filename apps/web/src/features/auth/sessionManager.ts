@@ -14,6 +14,12 @@ const UNAUTHENTICATED = { ok: false, kind: 'unauthenticated' } as const
 export interface AuthorizedRequest {
   method: 'GET' | 'POST'
   body?: unknown
+  /**
+   * Whether the request may be sent once more after a 401 and a refresh. Defaults
+   * to true for GET only. Set it explicitly (and only for idempotent operations
+   * whose body is a plain value) to replay a POST.
+   */
+  replayable?: boolean
 }
 
 export interface SessionManager {
@@ -62,6 +68,9 @@ export function createSessionManager(api: AuthApi): SessionManager {
   let tokens: Tokens | null = null
   let generation = 0
   let loginSequence = 0
+  // Ordering of identity loads and of restriction marks within one generation.
+  let identitySequence = 0
+  let restrictionVersion = 0
   let flight: RefreshFlight | null = null
   const listeners = new Set<(state: SessionState) => void>()
 
@@ -95,7 +104,12 @@ export function createSessionManager(api: AuthApi): SessionManager {
       const result = await api.refresh(current.refreshToken)
       if (generation !== startGeneration) {
         // The session ended while refreshing: do not restore it, revoke the new token.
-        if (!result.ok) return { recovered: false, orphanRevoked: null }
+        if (!result.ok) {
+          // A rejected refresh issued nothing; a network, malformed or 5xx
+          // outcome may have rotated the token without us seeing the new one.
+          const rejected = result.kind === 'http' && result.status < 500
+          return { recovered: false, orphanRevoked: rejected ? null : false }
+        }
         const revoked = await api.logout(result.data.refreshToken)
         return { recovered: false, orphanRevoked: revoked.ok }
       }
@@ -120,6 +134,7 @@ export function createSessionManager(api: AuthApi): SessionManager {
     if (generation !== startGeneration || state.status !== 'authenticated') {
       return
     }
+    restrictionVersion += 1
     setState({
       status: 'password-change-required',
       user: { ...state.user, mustChangePassword: true },
@@ -134,7 +149,8 @@ export function createSessionManager(api: AuthApi): SessionManager {
     const used = tokens
     if (!used) return UNAUTHENTICATED
 
-    let result = await api.send(path, { ...options, accessToken: used.accessToken })
+    const { replayable, ...wire } = options
+    let result = await api.send(path, { ...wire, accessToken: used.accessToken })
     if (generation !== startGeneration) return UNAUTHENTICATED
 
     if (!result.ok && result.kind === 'http' && result.status === 401) {
@@ -146,8 +162,11 @@ export function createSessionManager(api: AuthApi): SessionManager {
         next = tokens
       }
       if (!next || generation !== startGeneration) return UNAUTHENTICATED
+      // The session is recovered, but only an explicitly replayable request is
+      // sent again; otherwise the caller receives the 401 and decides.
+      if (!(replayable ?? options.method === 'GET')) return result
       // The single retry: a second 401 is returned, never refreshed again.
-      result = await api.send(path, { ...options, accessToken: next.accessToken })
+      result = await api.send(path, { ...wire, accessToken: next.accessToken })
       if (generation !== startGeneration) return UNAUTHENTICATED
     }
 
@@ -196,11 +215,19 @@ export function createSessionManager(api: AuthApi): SessionManager {
 
     async loadIdentity() {
       const startGeneration = generation
+      const sequence = (identitySequence += 1)
+      const restriction = restrictionVersion
       const result = await request(`${AUTH_PREFIX}/me`, { method: 'GET' })
       if (!result.ok) return result
-      const user = parseAuthenticatedUser(result.data)
+      const user = result.status === 200 ? parseAuthenticatedUser(result.data) : null
       if (!user) return { ok: false, kind: 'invalid-response' }
       if (generation !== startGeneration) return UNAUTHENTICATED
+      if (sequence !== identitySequence || restriction !== restrictionVersion) {
+        // A newer load or a newer restriction signal supersedes this older snapshot.
+        return state.status === 'anonymous'
+          ? UNAUTHENTICATED
+          : { ok: true, status: result.status, data: state.user }
+      }
       setState(stateFor(user))
       return { ok: true, status: result.status, data: user }
     },
@@ -233,16 +260,19 @@ export function createSessionManager(api: AuthApi): SessionManager {
       const confirmed = result.ok && refresh?.orphanRevoked !== false
       return {
         localSignOut: true,
-        serverRevocation: confirmed ? 'confirmed' : 'failed',
+        serverRevocation: confirmed ? 'acknowledged' : 'unconfirmed',
       }
     },
 
     async logoutAll() {
       const startGeneration = generation
+      // Revoking every session is idempotent and has no body, so a replay is safe.
       const result = await request(`${AUTH_PREFIX}/logout-all`, {
         method: 'POST',
+        replayable: true,
       })
       if (!result.ok) return result
+      if (result.status !== 204) return { ok: false, kind: 'invalid-response' }
       if (generation === startGeneration) clearSession()
       return { ok: true, status: result.status, data: null }
     },

@@ -130,6 +130,84 @@ describe('auth API client', () => {
     })
   })
 
+  it('requires the exact success status', async () => {
+    const logout = setup(() => json(200, { ok: true }))
+    expect(await logout.api.logout('synthetic-refresh-token')).toEqual({
+      ok: false,
+      kind: 'invalid-response',
+    })
+    const logoutAll = setup(() => new Response('<html></html>', { status: 200 }))
+    expect(await logoutAll.api.logoutAll('access-1')).toEqual({
+      ok: false,
+      kind: 'invalid-response',
+    })
+    const login = setup(() => json(201, { ...PAIR, user: USER }))
+    expect(await login.api.login('a@example.test', 'x')).toEqual({
+      ok: false,
+      kind: 'invalid-response',
+    })
+  })
+
+  it.each([
+    ['zero expiresIn', { expiresIn: 0 }],
+    ['negative expiresIn', { expiresIn: -5 }],
+    ['fractional expiresIn', { expiresIn: 1.5 }],
+    ['string expiresIn', { expiresIn: '900' }],
+    ['too short refresh token', { refreshToken: 'short' }],
+    ['overlong refresh token', { refreshToken: 'r'.repeat(257) }],
+    ['access token with whitespace', { accessToken: 'abc def' }],
+    ['access token with a newline', { accessToken: 'abc\ndef' }],
+    ['wrong token type', { tokenType: 'Basic' }],
+  ])('rejects a token pair with %s', async (_name, override) => {
+    const { api } = setup(() => json(200, { ...PAIR, ...override }))
+    expect(await api.refresh('synthetic-refresh-token')).toEqual({
+      ok: false,
+      kind: 'invalid-response',
+    })
+  })
+
+  it.each([
+    ['a PLATFORM_ADMIN bound to a university', { role: 'PLATFORM_ADMIN' }],
+    ['a STUDENT without a university', { universityId: null }],
+    ['a non-UUID user id', { id: 'not-a-uuid' }],
+    ['a non-UUID university id', { universityId: 'x' }],
+    ['a missing mustChangePassword', { mustChangePassword: undefined }],
+  ])('rejects an identity with %s', async (_name, override) => {
+    const { api } = setup(() => json(200, { ...USER, ...override }))
+    expect(await api.me('access-1')).toEqual({
+      ok: false,
+      kind: 'invalid-response',
+    })
+  })
+
+  it('accepts a PLATFORM_ADMIN without a university', async () => {
+    const { api } = setup(() =>
+      json(200, { ...USER, role: 'PLATFORM_ADMIN', universityId: null }),
+    )
+    expect((await api.me('access-1')).ok).toBe(true)
+  })
+
+  it('drops unknown error codes and unsafe validation identifiers', async () => {
+    const { api } = setup(() =>
+      json(400, {
+        code: 'SECRET_INTERNAL_CODE',
+        details: [
+          { field: 'newPassword', rules: ['minLength', 'drop table users', 5] },
+          { field: 'a b; secret', rules: ['x'] },
+          ...Array.from({ length: 40 }, () => ({ field: 'f', rules: ['r'] })),
+        ],
+      }),
+    )
+    const result = await api.changePassword('a', 'b', 'c')
+
+    expect(result).toMatchObject({ ok: false, status: 400 })
+    expect(!result.ok && result.kind === 'http' && result.code).toBeUndefined()
+    const details = !result.ok && result.kind === 'http' ? result.details : []
+    expect(details?.[0]).toEqual({ field: 'newPassword', rules: ['minLength'] })
+    expect(details?.length).toBeLessThanOrEqual(20)
+    expect(JSON.stringify(result)).not.toMatch(/secret|drop table/)
+  })
+
   it('never logs or persists credentials', async () => {
     const spies = [
       vi.spyOn(console, 'log'),
