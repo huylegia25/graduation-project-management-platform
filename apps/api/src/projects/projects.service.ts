@@ -5,6 +5,7 @@ import { CodedConflictException, ERROR_CODES } from '../common/error-codes.js';
 import { DatabaseService } from '../database/database.service.js';
 import { WorkflowConfigurationService } from '../workflow/workflow-configuration.service.js';
 import { writeAudit } from './audit.js';
+import { notifyProject } from './notify.js';
 import type {
   CancelProjectDto,
   CreateProjectDto,
@@ -270,6 +271,7 @@ export class ProjectsService {
         entityType: 'project',
         entityId: id,
       });
+      await notifyProject(tx, actor, id, 'Project cancelled.', true);
     });
     return this.get(actor, id);
   }

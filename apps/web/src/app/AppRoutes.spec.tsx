@@ -16,6 +16,8 @@ import type {
   UserRole,
 } from '../features/auth/authTypes'
 import { AppRoutes } from './AppRoutes'
+import { notificationsApi } from '../features/dashboard/notificationsApi'
+import { projectsApi } from '../features/projects/projectsApi'
 
 const UNIVERSITY_ID = '00000000-0000-4000-8000-000000000002'
 
@@ -101,8 +103,39 @@ async function openAccountMenu(user: ReturnType<typeof userEvent.setup>) {
 
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
+})
+
+it('shows scoped dashboard totals and lets a student mark an inbox item as read', async () => {
+  const { session } = await signedIn('STUDENT')
+  const notification = {
+    id: 'notice-1',
+    subject: 'Group thesis',
+    message: 'Final document approved.',
+    createdAt: '2026-12-19T10:00:00Z',
+    readAt: null,
+  }
+  vi.spyOn(projectsApi, 'list').mockResolvedValueOnce(
+    ok({ items: [], total: 3, page: 1, pageSize: 1 }),
+  )
+  const list = vi.spyOn(notificationsApi, 'list')
+    .mockResolvedValueOnce(ok({ items: [notification], total: 1, page: 1, pageSize: 10 }))
+    .mockResolvedValueOnce(ok({
+      items: [{ ...notification, readAt: notification.createdAt }],
+      total: 1, page: 1, pageSize: 10,
+    }))
+  const mark = vi.spyOn(notificationsApi, 'markRead').mockResolvedValueOnce(ok(null, 204))
+
+  mount('/student', { session, strict: false })
+  expect(await screen.findByText('3')).toBeTruthy()
+  expect(await screen.findByText(notification.message)).toBeTruthy()
+  await userEvent.click(screen.getByRole('button', { name: 'Mark notification for Group thesis as read' }))
+  await waitFor(() => expect(list).toHaveBeenCalledTimes(2))
+  expect(mark).toHaveBeenCalledWith(notification.id)
+  await screen.findByText(notification.message)
+  expect(screen.queryByText('Unread')).toBeNull()
 })
 
 describe('login page', () => {

@@ -108,6 +108,7 @@ model User {
   recordedEvaluations             ProjectEvaluation[]
   completionConfirmations         ProjectCompletionConfirmation[]
   auditLogs                       AuditLog[]
+  notifications                   Notification[]
   registrationMemberships         RegistrationMember[]
   projectStudents                 ProjectStudent[]
   projectSupervisions             ProjectSupervisor[]
@@ -677,4 +678,19 @@ model AuditLog {
 
   @@index([universityId, entityType, entityId, createdAt], map: "audit_logs_entity_idx")
   @@map("audit_logs")
+}
+
+model Notification {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  universityId String    @map("university_id") @db.Uuid
+  recipientId  String    @map("recipient_id") @db.Uuid
+  subject      String    @db.VarChar(255)
+  message      String    @db.VarChar(120)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  readAt       DateTime? @map("read_at") @db.Timestamptz(3)
+
+  recipient User @relation(fields: [recipientId, universityId], references: [id, universityId], onDelete: Restrict, onUpdate: Restrict, map: "notifications_recipient_fkey")
+
+  @@index([universityId, recipientId, createdAt, id], map: "notifications_inbox_idx")
+  @@map("notifications")
 }

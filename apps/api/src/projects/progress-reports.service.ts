@@ -14,6 +14,7 @@ import {
   type ActivityClock,
   type ActivityContext,
 } from './activity-context.js';
+import { notifyProject } from './notify.js';
 import type {
   ReviewSubmissionDto,
   SubmitReportDto,
@@ -332,6 +333,14 @@ export class ProgressReportsService {
         where: { id: reportId },
         data: { status: approved ? 'APPROVED' : 'REVISION_REQUESTED' },
       });
+      await notifyProject(
+        tx,
+        actor,
+        projectId,
+        approved
+          ? 'Progress report approved.'
+          : 'Progress report revision requested.',
+      );
     });
     return this.get(projectId, reportId);
   }

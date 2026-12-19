@@ -90,7 +90,7 @@ describe('Milestone 7 evaluation and completion (disposable PostgreSQL)', () => 
   };
   const actor = async (
     role: SeedRole,
-    universityId: string,
+    universityId: string | null,
     name: string,
   ): Promise<Actor> => {
     const seeded = await seedUser(sql, {
@@ -142,7 +142,11 @@ describe('Milestone 7 evaluation and completion (disposable PostgreSQL)', () => 
     call('post', `/projects/${project}/completion/confirm`, token);
   const evaluate = (project: string, token = adminA.token, body = EVALUATION) =>
     call('post', `/projects/${project}/evaluations`, token, body);
-  const approveActivities = async (project: string, s: Actor) => {
+  const approveActivities = async (
+    project: string,
+    s: Actor,
+    supervisor = lecturerA,
+  ) => {
     const report = await call(
       'post',
       `/projects/${project}/progress-reports`,
@@ -155,7 +159,7 @@ describe('Milestone 7 evaluation and completion (disposable PostgreSQL)', () => 
         await call(
           'post',
           `/projects/${project}/progress-reports/${report.body.id}/review`,
-          lecturerA.token,
+          supervisor.token,
           { decision: 'APPROVE' },
         )
       ).status,
@@ -171,11 +175,12 @@ describe('Milestone 7 evaluation and completion (disposable PostgreSQL)', () => 
         await call(
           'post',
           `/projects/${project}/documents/${doc.body.id}/review`,
-          lecturerA.token,
+          supervisor.token,
           { decision: 'APPROVE' },
         )
       ).status,
     ).toBe(200);
+    return doc.body.id as string;
   };
 
   beforeAll(async () => {
@@ -224,6 +229,159 @@ describe('Milestone 7 evaluation and completion (disposable PostgreSQL)', () => 
     } else {
       process.env.DOCUMENT_STORAGE_DIR = previousStorage;
     }
+  });
+
+  it('runs the full group demonstration and isolates notifications by recipient and tenant', async () => {
+    const platform = await actor('PLATFORM_ADMIN', null, 'demo-platform');
+    const initialPassword = 'Demo temporary password only';
+    const newPassword = 'Demo replacement password only';
+    const login = async (email: string, password: string) => {
+      const res = await call('post', '/auth/login', null, { email, password });
+      expect(res.status).toBe(200);
+      return res.body.accessToken as string;
+    };
+    const activate = async (email: string) => {
+      const token = await login(email, initialPassword);
+      await call('post', '/auth/change-password', token, {
+        currentPassword: initialPassword,
+        newPassword,
+      }).expect(204);
+      return login(email, newPassword);
+    };
+
+    const adminEmail = 'admin@demo.cmp.test';
+    await call('post', '/platform/universities', platform.token, {
+      code: 'm8-demo',
+      name: 'Demonstration University',
+      admin: { email: adminEmail, fullName: 'Demo Admin', initialPassword },
+    }).expect(201);
+    const admin = await activate(adminEmail);
+    const provision = async (name: string, role: 'LECTURER' | 'STUDENT') => {
+      const email = `${name}@demo.cmp.test`;
+      const res = await call('post', '/admin/users', admin, {
+        role,
+        email,
+        fullName: name,
+        initialPassword,
+      }).expect(201);
+      return { id: res.body.id as string, token: await activate(email) };
+    };
+    const supervisor = await provision('supervisor', 'LECTURER');
+    const representative = await provision('representative', 'STUDENT');
+    const member = await provision('member', 'STUDENT');
+    const inbox = (token: string | null, query = '') =>
+      call('get', `/notifications${query}`, token);
+    await inbox(null).expect(401);
+    await inbox(platform.token).expect(403);
+    await inbox(member.token, '?page=0').expect(400);
+
+    const publishTerm = async (code: string, components: object[]) => {
+      const term = await call('post', '/admin/terms', admin, {
+        code,
+        name: code,
+        startDate: '2026-09-01',
+        endDate: '2027-01-15',
+        status: 'ACTIVE',
+      }).expect(201);
+      const path = `/admin/terms/${term.body.id}/workflow/draft`;
+      await call('put', path, admin, { components }).expect(200);
+      await call('post', `${path}/publish`, admin).expect(200);
+      return term.body.id as string;
+    };
+    const termId = await publishTerm('group-demo', [
+      topic,
+      progress,
+      documents,
+      completion(true, true, true),
+    ]);
+    const registration = {
+      termId,
+      title: 'Demo group project',
+      description: 'Demonstration topic',
+      preferredLecturerId: supervisor.id,
+    };
+    const pending = await call('post', '/registrations', representative.token, {
+      ...registration,
+      memberStudentIds: [member.id],
+    }).expect(201);
+    const registrationPath = `/registrations/${pending.body.id}`;
+    const review = `${registrationPath}/review`;
+    await call('post', review, supervisor.token, {
+      decision: 'APPROVE',
+    }).expect(409);
+    const invite = await inbox(member.token)
+      .expect(200)
+      .expect('Cache-Control', 'private, no-store');
+    expect(invite.body.items).toEqual([
+      expect.objectContaining({
+        subject: registration.title,
+        message: 'You were invited to join a topic registration.',
+        readAt: null,
+      }),
+    ]);
+    expect((await inbox(adminB.token).expect(200)).body.total).toBe(0);
+    const read = `/notifications/${invite.body.items[0].id}/read`;
+    await call('post', read, representative.token).expect(404);
+    await call('post', read, adminB.token).expect(404);
+    await call('post', read, member.token).expect(204);
+    const readAt = (await inbox(member.token)).body.items[0].readAt;
+    expect(readAt).toEqual(expect.any(String));
+    await call('post', read, member.token).expect(204);
+    expect((await inbox(member.token)).body.items[0].readAt).toBe(readAt);
+
+    await call('post', `${registrationPath}/respond`, member.token, {
+      decision: 'CONFIRM',
+    }).expect(200);
+    const approved = await call('post', review, supervisor.token, {
+      decision: 'APPROVE',
+    }).expect(200);
+    const project = approved.body.projectId as string;
+    const documentId = await approveActivities(
+      project,
+      representative,
+      supervisor,
+    );
+    await evaluate(project, admin).expect(201);
+    for (const participant of [representative, member, supervisor]) {
+      await confirm(project, participant.token).expect(200);
+    }
+    await complete(project, admin).expect(200);
+    const history = await call(
+      'get',
+      `/projects/${project}/completion`,
+      member.token,
+    ).expect(200);
+    expect(history.body).toMatchObject({
+      projectStatus: 'COMPLETED',
+      graduated: true,
+      readOnly: true,
+    });
+    const download = `/projects/${project}/documents/${documentId}/download`;
+    await call('get', download, member.token).expect(200);
+    await call('get', download, adminB.token).expect(404);
+
+    const nextTerm = await publishTerm('next-demo', [topic]);
+    const blocked = await call('post', '/registrations', member.token, {
+      ...registration,
+      termId: nextTerm,
+    }).expect(409);
+    expect(blocked.body.code).toBe('STUDENT_GRADUATED');
+    const messages = (await inbox(member.token).expect(200)).body.items.map(
+      (item: { message: string }) => item.message,
+    );
+    expect(messages).toHaveLength(5);
+    expect(messages).toEqual(
+      expect.arrayContaining([
+        'You were invited to join a topic registration.',
+        'Topic registration approved and project created.',
+        'Progress report approved.',
+        'Final document approved.',
+        'Project completed.',
+      ]),
+    );
+    expect(
+      (await inbox(member.token, '?page=2').expect(200)).body.items,
+    ).toEqual([]);
   });
 
   it('blocks completion until every snapshot requirement is met, then completes', async () => {

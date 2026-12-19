@@ -6,6 +6,7 @@ import { ValidationFailedException } from '../common/validation.js';
 import { DatabaseService } from '../database/database.service.js';
 import { lockProject, visibleProjectWhere } from './activity-context.js';
 import { writeAudit } from './audit.js';
+import { notifyProject } from './notify.js';
 import {
   evaluateCompletion,
   type CompletionRules,
@@ -236,6 +237,7 @@ export class ProjectCompletionService {
         entityType: 'project',
         entityId: projectId,
       });
+      await notifyProject(tx, actor, projectId, 'Project completed.', true);
     });
     return this.get(actor, projectId);
   }
