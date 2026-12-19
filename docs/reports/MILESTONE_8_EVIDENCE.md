@@ -1,5 +1,9 @@
 # Milestone 8 evidence
 
+## Closure
+
+**COMPLETED**, 2026-12-19. PR #13 was squash-merged as `5c23645c81a9b287c20dfea11654b1dc6df8cae5`. The agent verified the single new commit and matching feature-branch tree, then fast-forwarded local `main`. The owner captured, reviewed and accepted all six screenshots listed below and confirmed successful Vercel Production deployments for the web and API. The screenshot names are the agreed evidence labels and the files remain in the owner's collection. Production uses Option A and hosted functional end-to-end verification remains pending.
+
 ## Requirements and use cases
 
 The roadmap in [AGENTS.md](../../AGENTS.md) calls for role dashboards, functional and tenant-isolation tests, representative university configurations, and final API and user documentation. Sections 7G and 8 also require in-app notifications, deferred from Milestone 7.
@@ -87,7 +91,7 @@ The owner authorized `20261225120000_create_notifications` for the existing Deve
 | 3 | `prisma migrate status` and `prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code` | Both exited 0. Ten migrations finished with matching checksums and the schema diff was empty. |
 | 4 | PostgreSQL catalog and row count | Validated primary key and composite recipient/university FK with restricted update and delete. The primary key index and recipient-ordered index are valid. RLS is enabled with zero policies. No table grants to PUBLIC or the checked Data API roles. Zero notification records. |
 
-## Prioritized screenshot checklist
+## Owner-captured and accepted screenshots
 
 Use the disposable launcher and the fixture accounts below. As University Admin, create `M8 Demo Term` and publish Topic Registration with lecturer approval, weekly reporting with late submissions allowed, PDF submission and completion with evaluation and both confirmation roles. As `student.a@example.test`, create `M8 Library Thesis` with `student.a2@example.test` as a member and `lecturer.a@example.test` as preferred lecturer. Capture the browser area with synthetic data only.
 
@@ -100,4 +104,4 @@ Use the disposable launcher and the fixture accounts below. As University Admin,
 | 5. `m8-05-lecturer-dashboard.png` | `lecturer.a@example.test` at `/lecturer` | Have the member confirm and the lecturer approve. Show the Assigned registrations and Supervised projects totals and links. |
 | 6. `m8-06-student-review-and-completion.png` | `student.a2@example.test` at `/student` | Approve both submissions, record evaluation, obtain confirmations and complete the project. Show report approval, document approval and completion notices. |
 
-Prioritize images 3, 4 and 6 for notification evidence. Reuse the owner's Milestone 3–7 screenshots for the earlier workflows. Use the verification record as tenant-isolation evidence.
+Use images 3, 4 and 6 for notification evidence and the verification record for tenant isolation. The owner's Milestone 3–7 screenshots cover the earlier workflows.

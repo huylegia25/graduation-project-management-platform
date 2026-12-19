@@ -11,8 +11,9 @@ Unresolved decisions. Do not implement irreversible choices for these without ap
 - ~~**OQ-002 Database TLS verification.**~~ Resolved: certificate and hostname verification are enforced
   with the Supabase Root 2021 CA (see DECISIONS D-003). Remaining follow-up: plan the CA rotation before
   2031-04-26 and confirm the Production project uses the same CA chain.
-- **OQ-003 Production database.** Production Supabase credentials are not provisioned. Define when and how
-  Production receives its own database and when `/health/db` may be enabled there.
+- **OQ-003 Production database.** Production uses Option A pending explicit owner approval. The proposed separate
+  Supabase project, protected provisioning procedure and activation gates are in the [Production handover runbook](reports/PRODUCTION_HANDOVER.md).
+  Production readiness uses an authenticated smoke test. Public database diagnostics remain covered by OQ-001.
 - **OQ-004 Preview CORS origins.** Preview frontend origins change per deployment. Decide whether to rely on a
   stable branch alias only, or maintain an explicit allow-list per Preview.
   Observed in Milestone 1 (S2): the Preview values of `FRONTEND_URL` and `VITE_API_BASE_URL` still pointed at the

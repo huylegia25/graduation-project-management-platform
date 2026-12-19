@@ -1,6 +1,6 @@
 ﻿# Project Status
 
-Last updated: 2026-12-19 (Milestone 8 Chrome verification and Development migration)
+Last updated: 2026-12-19 (Milestone 8 closure and final handover preparation)
 
 ## Summary
 
@@ -22,29 +22,26 @@ Last updated: 2026-12-19 (Milestone 8 Chrome verification and Development migrat
   to the recorded runs. A full suite rerun on the squash commit was outside that verification.
   The unchanged Windows Backspace test failed again in an isolated Milestone 7 run.
   [Milestone 7 evidence and checklist](./reports/MILESTONE_7_EVIDENCE.md).
-- **Milestone 8 (dashboards, tests and documentation): implementation accepted locally, follow-up ready for Draft PR review.** Chrome verified four role dashboards, personal inbox read state and access denial, and the group project journey through private PDF download and the graduation restriction. With owner approval, `20261225120000_create_notifications` was applied to Supabase Development. All ten migrations and checksums match, Prisma reports no drift, and constraints, indexes and RLS were verified. The table contained zero rows after migration. Production is on Option A. Check the Draft PR for Vercel commit statuses and review the demo guide for public hosting decisions.
-  [Evidence](./reports/MILESTONE_8_EVIDENCE.md) · [Demo guide](./reports/DEMO_GUIDE.md).
+- **Milestone 8 (dashboards, tests and documentation): COMPLETED.** PR #13 was squash-merged as `5c23645c81a9b287c20dfea11654b1dc6df8cae5`. The agent verified the single new commit on `origin/main` and its matching tree with the PR branch, then fast-forwarded local `main`. The owner accepted all six screenshots and confirmed successful Web and API Production deployments. Hosted functional end-to-end verification remains pending under Option A. The local Chrome and automated results, including the known Windows Backspace failure, are preserved in the evidence. Supabase Development has all ten migrations and the recorded schema diff was empty.
+  [Milestone 8 evidence](./reports/MILESTONE_8_EVIDENCE.md) · [Demo guide](./reports/DEMO_GUIDE.md).
+- **Final deployment and handover:** the owner has accepted all planned milestones M0–M8. Production activation awaits explicit owner approval and the prerequisites in the [Production handover runbook](./reports/PRODUCTION_HANDOVER.md).
 - **Milestone 0: COMPLETED** (approved by the owner on 2026-12-13).
 - PR #1 (branch `feat/milestone-0-health-check`, 9 commits) was squash-merged into `main` as commit
   `cdf2a53d39b4c1835c112486ef103070b8ed9179` (merged 2026-12-12T23:28:03Z UTC). PR #2 (docs) was squash-merged as
   `f3d78c8`. The feature branches have not been deleted.
-- **Milestone 6 follow-up:** Draft PR #11 (`feature/milestone-6-workflow-execution`) is open; both Vercel Preview
-  deployments reported "Deployment has completed" (checked via GitHub status checks; hosted storage not tested because
-  the bucket is not yet created).
 - **Milestone 6 final verification (2026-12-19):** both Preview deployments for commit `65505ac` succeeded. The owner
   reports the 8 screenshots (7 required + 1 progress-report approval) as captured; they are not in the repository.
   Real Supabase Development Storage was then verified at adapter level with the owner-provided local credentials
   (private bucket, upload, byte-identical download, public URL rejected, temporary object deleted, bucket empty). The
   deployed Preview API path was not tested (Deployment Protection not bypassed; Preview Storage variables are an owner
-  setting). PR #11 stays Draft
-  and unmerged; Milestone 7 not started.
+  setting). This verification preceded the PR #11 merge.
 - **Milestone 1 (backend foundation and database): COMPLETED.** PR #3 (branch `feat/milestone-1-backend-foundation`)
   was squash-merged into `main` as `a0e51f8`; S1-S7 are completed, Preview-verified and Production-verified by the
   owner. The feature branch has not been deleted. See "Milestone 1" below.
 - **Milestone 2 (authentication and tenant authorization): COMPLETED.** PR #5 (branch
   `feat/milestone-2-authentication`, 19 commits) was squash-merged into `main` as `892fd72` on 2026-12-19T03:21:01Z
   (UTC). The feature branch has not been deleted. See "Milestone 2 closure" below. Production runs Option A (no
-  database, authentication intentionally unavailable, D-020). **Milestone 3 has NOT STARTED.** Historical
+  database, authentication intentionally unavailable, D-020). Historical
   stage notes below (S0-S7-C) are kept as written and may say "in progress" or "pending merge"; the closure section is
   authoritative. Original summary of the early stages follows. S0 (compatibility validation of `@nestjs/authentication@1.0.0`) accepted by the
   owner; decisions in [DECISIONS.md](./DECISIONS.md) D-013 and D-014. **S1 (dependency and configuration)** is
@@ -55,8 +52,8 @@ Last updated: 2026-12-19 (Milestone 8 Chrome verification and Development migrat
     has NOT been applied to Production, which still has no database. **S3 (authentication services, real store,
     endpoints) is implemented locally** but NOT activated: the module, guard and endpoints are not part of the
     running application until S4 (see "S3" below).
-- Production: both Vercel Production deployments were verified manually by the owner against the agreed
-  acceptance criteria (passed). Production has no database; `/api/v1/health/db` is intentionally disabled there
+- Milestone 2 Production: both Vercel deployments were verified manually by the owner against the Option A acceptance
+  criteria. Production has no database; `/api/v1/health/db` is intentionally disabled there
   (503 `disabled`) and Production must never connect to Supabase Development.
 - Open limitation: OQ-005 (Preview Deployment Protection vs. cross-origin calls). OQ-006 is resolved.
 
