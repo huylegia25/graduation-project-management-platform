@@ -63,7 +63,7 @@ function isPage(value: unknown): value is Page<unknown> {
   )
 }
 
-async function getPage<T>(path: string, query: Query): Promise<ApiResult<Page<T>>> {
+export async function getPage<T>(path: string, query: Query): Promise<ApiResult<Page<T>>> {
   const result = await authSession.request(`${PREFIX}${withQuery(path, query)}`, { method: 'GET' })
   if (!result.ok) return result
   return isPage(result.data)
@@ -71,7 +71,7 @@ async function getPage<T>(path: string, query: Query): Promise<ApiResult<Page<T>
     : { ok: false, kind: 'invalid-response' }
 }
 
-async function getOne<T>(path: string): Promise<ApiResult<T>> {
+export async function getOne<T>(path: string): Promise<ApiResult<T>> {
   const result = await authSession.request(`${PREFIX}${path}`, { method: 'GET' })
   if (!result.ok) return result
   return typeof result.data === 'object' && result.data !== null
@@ -80,7 +80,7 @@ async function getOne<T>(path: string): Promise<ApiResult<T>> {
 }
 
 /** Mutations are never replayed automatically. */
-async function mutate(
+export async function mutate(
   method: 'POST' | 'PATCH' | 'PUT',
   path: string,
   body?: unknown,

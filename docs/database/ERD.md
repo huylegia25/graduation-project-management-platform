@@ -170,3 +170,8 @@ erDiagram
   workflow_component_definitions ||--o{ workflow_configuration_components : defines
   users ||--o{ workflow_configurations : created_or_published
 ```
+
+## Milestone 5 addition: registrations, projects and snapshots
+
+Full diagram and rules: [../reports/MILESTONE_5_EVIDENCE.md](../reports/MILESTONE_5_EVIDENCE.md#4-database-changes). Migration `20261221120000_create_projects_and_registrations` adds `projects`, `project_students`, `project_supervisors`, `project_workflow_snapshots`, `project_workflow_component_snapshots`, `registration_requests` and `registration_request_events`. It is verified on disposable PostgreSQL only and not applied to Supabase.
+```

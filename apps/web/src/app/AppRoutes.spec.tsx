@@ -218,7 +218,7 @@ describe('login page', () => {
     await user.type(await screen.findByLabelText('Email'), 'a@example.test')
     await user.type(screen.getByLabelText('Password'), 'synthetic-password')
     await user.click(screen.getByRole('button', { name: 'Sign in' }))
-    expect(await screen.findByRole('heading', { name: 'Lecturer' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Supervised projects' })).toBeTruthy()
   })
 
   it('sends a user who must change the password to the change-password page', async () => {

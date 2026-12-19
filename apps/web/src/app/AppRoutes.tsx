@@ -7,6 +7,8 @@ import { UniversitiesPage } from '../features/admin/UniversitiesPage'
 import { UsersPage } from '../features/admin/UsersPage'
 import { TermsPage } from '../features/admin/TermsPage'
 import { TermWorkflowPage } from '../features/admin/TermWorkflowPage'
+import { ProjectsPage } from '../features/projects/ProjectsPage'
+import { RegistrationsPage } from '../features/projects/RegistrationsPage'
 import { AppShell } from './AppShell'
 import { ForbiddenPage, NotFoundPage, RoleLandingPage } from './pages'
 import { HomeRedirect, RequireActiveAccount, RequireAuth, RequireRole } from './routeGuards'
@@ -34,6 +36,20 @@ export function AppRoutes() {
                     <Route path={ROUTES.universityUsers} element={<UsersPage />} />
                     <Route path={ROUTES.universityTerms} element={<TermsPage />} />
                     <Route path={ROUTES.universityTermWorkflow} element={<TermWorkflowPage />} />
+                    <Route path={ROUTES.universityRegistrations} element={<RegistrationsPage />} />
+                    <Route path={ROUTES.universityProjects} element={<ProjectsPage />} />
+                  </>
+                )}
+                {role === 'LECTURER' && (
+                  <>
+                    <Route path={ROUTES.lecturerRegistrations} element={<RegistrationsPage />} />
+                    <Route path={ROUTES.lecturerProjects} element={<ProjectsPage />} />
+                  </>
+                )}
+                {role === 'STUDENT' && (
+                  <>
+                    <Route path={ROUTES.studentRegistrations} element={<RegistrationsPage />} />
+                    <Route path={ROUTES.studentProjects} element={<ProjectsPage />} />
                   </>
                 )}
               </Route>

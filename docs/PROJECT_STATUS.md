@@ -1,6 +1,6 @@
 ﻿# Project Status
 
-Last updated: 2026-12-20 (Milestone 3 COMPLETED, merged as `94806e0`; Milestone 4 IMPLEMENTED locally, NOT pushed)
+Last updated: 2026-12-21 (Milestone 4 COMPLETED, merged as `51f4550`; Milestone 5 IMPLEMENTED locally, NOT pushed)
 
 ## Summary
 
@@ -742,12 +742,26 @@ Original implementation note: migration `20261219120000_create_academic_terms` w
 
 Owner accepted the Milestone 3 decisions (temporary passwords with mandatory change, no e-mail; term statuses PLANNED/ACTIVE/CLOSED). Migration `20261219120000_create_academic_terms` was applied to Supabase Development only (verified; see section 10 of [reports/MILESTONE_3_EVIDENCE.md](./reports/MILESTONE_3_EVIDENCE.md)). Production has no database and is unchanged (Option A). The branch is pushed with a draft PR; merge awaits owner confirmation. (Superseded: merged, see above.)
 
-## Milestone 4 (workflow component catalog and term configuration): IMPLEMENTED locally, NOT pushed
+## Milestone 4 (workflow component catalog and term configuration): COMPLETED
 
-- Branch `feature/milestone-4-workflow-configuration`. Migration `20261220120000_create_workflow_configurations` verified on disposable PostgreSQL only; NOT applied to Supabase Development or Production (needs separate owner approval).
+- PR #9 (branch `feature/milestone-4-workflow-configuration`) was squash-merged into `main` as `51f45501897bad2588567e2ef0214ca8a0678b0c` ("feat: Milestone 4 workflow configuration per academic term (#9)", 2026-12-19). Production verification was confirmed by the owner. Production keeps Option A (no database, authentication disabled).
+- Migration `20261220120000_create_workflow_configurations` was applied to Supabase Development only (see below); Production unchanged.
+- Previously reported automated results (not re-run in full after the last frontend fix; targeted frontend checks passed): API unit 166, API e2e 23, database integration 165, web 125.
+- The owner collected seven screenshots: term workflow navigation, component configuration, validation, publishing, versioning, Swagger endpoints, and closed-term restrictions.
+- Branch `feature/milestone-4-workflow-configuration` (historical details follow).
+- Migration `20261220120000_create_workflow_configurations` was verified on disposable PostgreSQL, then applied to Supabase Development.
 - Features (University Admin): read the catalog, edit a term's workflow as a draft, validate settings server-side against the catalog schema, publish (previous published version becomes SUPERSEDED), snapshot-source preview. Web page `/university/terms/:termId/workflow`. Decision: D-022. Evidence: [reports/MILESTONE_4_EVIDENCE.md](./reports/MILESTONE_4_EVIDENCE.md).
-- Deferred to Milestone 5: `projects` and `project_workflow_snapshots` tables (no projects exist yet); the snapshot builder/preview exists now.
-- Tests run locally: API unit 166, API e2e 23, database integration 165 (152 + 13 new), web 125. Lint, web build/tsc passed. Browser verification was NOT performed (see evidence, limitations).
+- The project snapshot tables deferred from Milestone 4 were delivered in Milestone 5.
+
+## Milestone 5 (topic registration, projects and workflow snapshots): IMPLEMENTED locally, NOT pushed
+
+- Branch `feature/milestone-5-registration-projects` (from `main` at `51f4550`). Migration `20261221120000_create_projects_and_registrations` applied to **disposable local PostgreSQL only**; NOT applied to Supabase Development or Production (needs separate owner approval). No hosted accounts were seeded.
+- Delivered: student topic registration (pinned to the published workflow version), lecturer/admin review (approve, reject, request revision), student resubmission, atomic project creation with an immutable workflow snapshot copied from the pinned version, direct project creation by University Admin when TOPIC_REGISTRATION is disabled, role-scoped registration and project pages. Decisions: D-023 to D-025. Evidence: [reports/MILESTONE_5_EVIDENCE.md](./reports/MILESTONE_5_EVIDENCE.md).
+- Tests run locally: API unit 166, API e2e 23, database integration 179 (165 + 14 new), web 127 (125 + 2). Lint, web tsc/eslint/build, API build, `prisma validate` and the schema-drift check passed (final consolidated run in the evidence file).
+- Local browser smoke test (disposable PostgreSQL, synthetic data): student submitted a registration (pinned v1), v2 was published, the lecturer approved in the UI, and the project snapshot showed configuration v1 (BIWEEKLY) in the admin UI and via the API.
+- Not in scope: progress reports, final documents, completion, audit logs, notifications (Milestones 6 and 7).
+
+## Milestone 4 (historical verification notes)
 ### Milestone 4: verification and Development migration (agent-executed)
 
 - Branch ancestry: `feature/milestone-4-workflow-configuration` descends from `main` at `61bfc2f` (includes M3 PR #7 `94806e0` and the report-materials PR #8). `npm run build` exit code 0.

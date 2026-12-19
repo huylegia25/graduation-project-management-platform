@@ -9,6 +9,12 @@ export const ROUTES = {
   universityUsers: '/university/users',
   universityTerms: '/university/terms',
   universityTermWorkflow: '/university/terms/:termId/workflow',
+  universityRegistrations: '/university/registrations',
+  universityProjects: '/university/projects',
+  lecturerRegistrations: '/lecturer/registrations',
+  lecturerProjects: '/lecturer/projects',
+  studentRegistrations: '/student/registrations',
+  studentProjects: '/student/projects',
 } as const
 
 /** Landing path per role. Client-side routing only; the backend authorizes every request. */

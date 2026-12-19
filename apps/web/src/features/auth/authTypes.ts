@@ -1,4 +1,4 @@
-﻿/** Contracts mirrored from apps/api/src/auth (AuthController and dto/auth.dto.ts). */
+/** Contracts mirrored from apps/api/src/auth (AuthController and dto/auth.dto.ts). */
 
 export const USER_ROLES = [
   'PLATFORM_ADMIN',
@@ -94,7 +94,16 @@ const MAX_ACCESS_TOKEN_LENGTH = 8192
 // Same bounds as the backend RefreshTokenDto, so a received token can be sent back.
 const MIN_REFRESH_TOKEN_LENGTH = 16
 const MAX_REFRESH_TOKEN_LENGTH = 256
-const KNOWN_ERROR_CODES: readonly string[] = [PASSWORD_CHANGE_REQUIRED]
+const KNOWN_ERROR_CODES: readonly string[] = [
+  PASSWORD_CHANGE_REQUIRED,
+  'WORKFLOW_NOT_PUBLISHED',
+  'TERM_CLOSED',
+  'REGISTRATION_NOT_AVAILABLE',
+  'DIRECT_CREATION_NOT_ALLOWED',
+  'STUDENT_ALREADY_HAS_PROJECT',
+  'OPEN_REGISTRATION_EXISTS',
+  'REGISTRATION_NOT_REVIEWABLE',
+]
 const SAFE_IDENTIFIER = /^[A-Za-z][A-Za-z0-9_.]{0,63}$/
 const MAX_DETAILS = 20
 const MAX_RULES = 10

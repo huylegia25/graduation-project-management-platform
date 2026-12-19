@@ -42,12 +42,11 @@ Unresolved decisions. Do not implement irreversible choices for these without ap
 
 ## Business rules (from AGENTS.md, still open)
 
-- **OQ-010** Which published workflow configuration version applies to a registration that is pending when a
-  new configuration is published.
-- **OQ-011** Individual versus group projects (join tables are planned, UI and rules stay simple at first).
+- **OQ-010** (RESOLVED by OQ-M4-2): a pending registration keeps the version pinned at submission.
+- **OQ-011** Individual versus group projects. Milestone 5 implements one student per project and one project per student per term (the join tables allow groups and up to 5 supervisors; no group UI or rules).
 - **OQ-012** Provisional policy: UNIVERSITY_ADMIN records official evaluation results.
 - **OQ-013** Provisional policy: who must confirm completion and which conditions are required.
-- **OQ-016** Semantics when `TOPIC_REGISTRATION.lecturerApprovalRequired` or `requireLecturerPreference` is false (no automatic approval is assumed; who reviews or assigns the supervisor).
+- **OQ-016** (PROVISIONAL, implemented in M5, awaiting owner approval, see D-024): the preferred lecturer reviews only when the pinned `lecturerApprovalRequired` is true; University Admin may always review inside their university (and must name the supervisor when no preferred lecturer exists). `requireLecturerPreference=false` makes the preference optional.
 - **OQ-017** Progress reporting schedule: anchor date, reporting windows, deadline time, timezone, and late-submission semantics (not implemented in S4; needed in M6).
 - **OQ-018** `FINAL_DOCUMENT_SUBMISSION` limits (1-50 MiB, default 20, PDF/DOC/DOCX) are provisional and must be verified against the real upload architecture and storage limits (for example the Vercel request body limit and Supabase plan limits) in M6.
 - **OQ-019** Whether both completion confirmations may be disabled together, and the full completion rules (see OQ-013) for M7.

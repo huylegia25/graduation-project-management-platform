@@ -48,6 +48,20 @@ export function AppShell() {
           ? [
               { label: 'Lecturers & students', to: ROUTES.universityUsers },
               { label: 'Academic terms', to: ROUTES.universityTerms },
+              { label: 'Registrations', to: ROUTES.universityRegistrations },
+              { label: 'Projects', to: ROUTES.universityProjects },
+            ]
+          : []),
+        ...(user.role === 'LECTURER'
+          ? [
+              { label: 'Registrations', to: ROUTES.lecturerRegistrations },
+              { label: 'Supervised projects', to: ROUTES.lecturerProjects },
+            ]
+          : []),
+        ...(user.role === 'STUDENT'
+          ? [
+              { label: 'Topic registrations', to: ROUTES.studentRegistrations },
+              { label: 'My project', to: ROUTES.studentProjects },
             ]
           : []),
         { label: 'Platform status', to: ROUTES.status },
