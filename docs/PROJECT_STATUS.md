@@ -527,7 +527,7 @@ Candidate resolutions (owner decision): (a) set the API project's Preview protec
 
 **Owner-observed re-verification (two screenshots):** after commit `e55a670`, the owner confirmed at 375 px that the AppBar, the main heading and the mobile drawer render correctly.
 
-### Milestone 2, S6 status and S7-A (IN PROGRESS)
+### Milestone 2, S6 status and S7-A (COMPLETE; closure recorded in S7-B below)
 
 - S6-A, S6-B and S6-C are implemented and locally verified (commits `0333891`, `12e0342`, `5a8bc5d`, `2c14dc7`, `e55a670`). Frontend authentication is NOT yet verified on hosted Preview; hosted frontend authentication must not be considered working until the owner completes the Preview checklist.
 - S7-A final regression (agent-executed on `e55a670`, local only, disposable databases only): API lint 0; unit 163/163; e2e 23/23; database integration 140/140 (9 files); `nest build` 0; `prisma validate` valid. Web: 117/117 tests, ESLint 0, `tsc -b` and Vite build 0 (only the known >500 kB chunk warning: 656.36 kB raw, 204.93 kB gzip), `npm audit` and `npm audit --omit=dev` both 0 vulnerabilities. The WARN/ERROR lines in API test output come from deliberate negative-path tests.
@@ -554,6 +554,105 @@ Candidate resolutions (owner decision): (a) set the API project's Preview protec
 The heading and first drawer item are below the AppBar at every width, the account button hit-test resolves to the button, the account menu fits inside the viewport and lists the full name, role, Change password, Sign out and Sign out of all devices. The restricted header (long name user, 320/375/768) has no overflow or overlap and Sign out stays reachable. Limitation: the host browser pane could not render a true 320 px layout in the account-menu case (it measured 280 px, which is narrower, and the tool's pointer clicks were mis-targeted there, so keyboard activation was used); screenshots were not retrievable from the tool, so no image evidence is attached. jsdom cannot evaluate CSS media queries, so automated tests cover the accessible name, the menu content and the helper text, not the pixel layout.
 
 **Automated checks:** see the S6-C commit; frontend tests, lint, build and audits were rerun after the change.
+
+### Milestone 2, S7-B: deployment, production readiness and security review (IN PROGRESS; inspection only)
+
+No configuration, dependency, Vercel, Production or hosted-database change was made in S7-B. Nothing here is pushed.
+
+#### S7-A closure (owner-verified unless marked agent)
+
+- Both Vercel Preview deployments Ready on `835ff60` (owner). SPA direct navigation and hard reload, Web Preview login rendering, and JS/CSS asset loading verified (owner). All 12 API Preview smoke tests repeated and passed (owner).
+- Agent regression on the same code: API unit 163, e2e 23, database integration 140; web 117 tests (see S7-A above).
+- Observed, not explained: unauthenticated `curl` of API Preview health and `OPTIONS /api/v1/auth/login` with the Web Preview `Origin` returned `302 Found`, `text/plain`, no application CORS headers. The redirect destination was not inspected. Earlier browser requests from an authenticated Vercel session succeeded. This is consistent with Vercel Deployment Protection answering before NestJS, but it is an inference until the `Location` header is read. OQ-005 stays OPEN.
+- Remaining hosted limitation: hosted Web-to-API authentication is NOT verified. Local full-stack and hosted API-only authentication are verified.
+
+#### Preview Deployment Protection (OQ-005) analysis
+
+Facts: the web client uses `credentials: 'omit'` and an `Authorization` header only, so a Vercel SSO cookie is never sent on cross-origin `fetch`; the API CORS allows only `FRONTEND_URL` origins, without credentials. A protected API deployment therefore cannot answer a cross-site browser request issued by the web app, even from a signed-in Vercel user, unless protection is lifted for that request. Vercel's OPTIONS Allowlist (all plans) skips Vercel Authentication/Password Protection only for `OPTIONS` requests whose path starts with a listed path; the actual `POST`/`GET` still require protection to pass, so it cannot make the login call succeed on its own and does not cover Trusted IPs.
+
+| Option | Effect | Cost / risk |
+|---|---|---|
+| 1. Keep both Previews protected; rely on local full-stack tests plus owner hosted API tests | No exposure change, no code change | Hosted Web-to-API auth stays unverified on Preview |
+| 2. OPTIONS Allowlist `/api` only | Preflight passes | Insufficient alone; the real request is still intercepted |
+| 3. Protection Bypass for Automation (non-browser smoke only) | Scriptable API checks | Secret handling; never in the frontend; does not verify the browser flow |
+| 4. Unprotect API Preview | Browser flow works | Public Preview API (JWT-guarded, Swagger exposed) |
+| 5. Same-origin proxy/rewrite via the web project | No CORS/protection split | Architecture change; extra hop for scrypt latency |
+
+**Recommendation for this milestone: Option 1.** The authentication contract and CORS are already verified locally (real browser, real API, real Postgres) and the hosted API is verified directly by the owner. Merging does not require hosted Web-to-API Preview success, provided the hosted full-stack check is scheduled after Production (or a protected stable staging alias) is decided. Re-evaluate Option 4 only with explicit owner approval, and Option 5 only as a separate architecture decision.
+
+#### Production readiness: Option A (no Production database) vs Option B
+
+Agent-executed local probe with synthetic, random, in-memory configuration (`NODE_ENV=production`, `VERCEL_ENV=production`, no `DATABASE_URL`/`DIRECT_URL`, built `dist/main.js`, loopback only):
+
+| Case | Result |
+|---|---|
+| `AUTH_JWT_*` set, no database | Starts. `GET /` 200, `GET /api/v1/health` 200, `GET /api/v1/health/db` 503 `{"status":"disabled"}`, `/api/v1/docs` and `/docs-json` 404 |
+| Same: `GET /auth/me` without token | 401 sanitized |
+| Same: `POST /auth/login` (valid shape) | 503 sanitized body (`{statusCode,error,message,path,timestamp}`, no database detail); cosmetic label `Internal Server Error` (OQ-024) |
+| Same: `POST /auth/refresh` bogus token | 401 sanitized |
+| Same: `POST /auth/logout` bogus token | 204 (idempotent, no database needed) |
+| Same: CORS preflight | allowed origin echoed; other origin gets no allow-origin header |
+| No `AUTH_JWT_*` | Process exits at startup (`AuthConfigError`, variable names and `missing` only, no values) |
+
+Conclusion: `AUTH_JWT_SECRET`, `AUTH_JWT_ISSUER` and `AUTH_JWT_AUDIENCE` are REQUIRED in Production even with no database, because the authentication module is built at startup and fails closed (the whole API, including `/health`, would not boot). They must be independent Production values.
+
+- **Option A (merge with Production DB disabled):** minimal change, Production API boots and serves root/liveness; every authentication route fails safely. Cost: Production web login cannot work, so the UI must not imply it can (OQ-024, not implemented). `/health/db` stays `disabled`.
+- **Option B (separate Production database):** required for real Production authentication. Needs a new Supabase project, separate runtime/migration URLs, independent JWT secret, owner-run migration and bootstrap with their own approval gates, hosted Supavisor/scrypt timing check, and rollback plan. Not blocked by the code, blocked by provisioning and approval (OQ-003).
+
+Recommendation: merge using Option A, treat Option B as a separate approved step before any public Production sign-in.
+
+Required Production API environment variables (names; values to be set only by the owner, never committed):
+
+| Variable | Value | Type |
+|---|---|---|
+| `AUTH_JWT_SECRET` | newly generated random secret, at least 32 bytes, unique to Production, never shared with Development | Secret |
+| `AUTH_JWT_ISSUER` | a stable non-secret identifier with no whitespace, up to 128 chars (for example the Production API origin) | Config |
+| `AUTH_JWT_AUDIENCE` | a stable non-secret identifier with no whitespace, up to 128 chars, distinct from Development | Config |
+| `FRONTEND_URL` | exact Production web origin(s), comma-separated, no path or wildcard | Config |
+| `DATABASE_URL`, `DIRECT_URL` | unset under Option A. Under Option B: separate Production credentials only | Secret |
+| `NODE_ENV` | not relied on by the code on Vercel; `VERCEL_ENV=production` (set by Vercel) disables Swagger and `/health/db` | n/a |
+
+The web Production project needs only `VITE_API_BASE_URL` (the Production API origin). The currently deployed Production API has not been changed; whether it already has `AUTH_JWT_*` set is UNVERIFIED, and merging without them makes the Production API fail to start. This is a MERGE BLOCKER (see classification).
+
+#### Authentication resource protection
+
+- Per-instance control: `PasswordService` allows 2 concurrent scrypt operations (N=2^17, r=8, p=1, about 128 MiB each), 8 waiting, 5 s maximum wait, then `503`. It bounds memory in one instance only; Vercel may run many instances in parallel, so it is not a global limit.
+- Account lockout (D-013): 5 failures in 15 minutes lock the account for 15 minutes. It is per account, stored in the database, and protects against credential guessing for one account. It does not stop password spraying across many accounts, and an attacker can lock a known account (denial of service). Locked and unknown accounts still do dummy hashing, so the cost is the same.
+- Infrastructure limit: the public routes (`login`, `refresh`, `logout`) are the costly ones (`login` performs a scrypt verification; `refresh`/`logout` cost database lookups). Vercel WAF rate limiting is available on Hobby with one rule per project (three custom rules in total), fixed window, a 10 s to 10 min window, IP or JA4 keys only, counters per region (a client spread over regions can exceed the limit). Response-status filtering needs Pro or Enterprise.
+- Proposed single rule (apply to Production only after Option B, and first with action Log): path starts with `/api/v1/auth/`, key IP, 60 s window, 60 requests, action 429. Shared university NAT is the reason for a generous per-IP value rather than a lockout-style 5 per minute; the per-account lockout handles guessing. Tighten from the observed Log traffic. Not configured in S7-B; no load or lockout test was run.
+- Refresh/logout abuse: tokens are random, hashed server-side, rotated, and reuse revokes the session, so guessing is infeasible; the residual risk is request volume, covered by the same rule.
+
+#### Dependency review (OQ-014), agent-executed in `apps/api`
+
+- `npm audit`: 10 vulnerabilities (4 low, 1 moderate, 5 high), exit 1. `npm audit --omit=dev`: 3 high (effect, `@prisma/config`, prisma only), exit 1. The web audits are 0.
+- `effect` 3.20.0 (advisory GHSA-7589-6fvf-x4pw, ReDoS in `Schema.TemplateLiteral`, affected `<=3.22.0`) arrives only through `prisma` 7.10.1 -> `@prisma/config` 7.10.1 (exact pin `effect: 3.20.0`). `prisma` is a devDependency but is also an optional-by-install peer of `@prisma/client`, which is why `--omit=dev` still lists it.
+- Evidence, in three separate layers: (1) runtime imports: `src/` and the compiled `dist/` contain no import of `effect`, `prisma` or `@prisma/config`; only `prisma.config.ts` imports `prisma/config` (CLI tooling). (2) Installed exposure: the package exists in `node_modules` on the build host and with `--omit=dev` via the peer chain. (3) Actual Vercel function contents: NOT inspected; whether file tracing includes it is unverified, and since nothing imports it, inclusion is not expected but is not proven.
+- Exploitability: the advisory needs attacker-controlled input to `Schema.TemplateLiteral`; no code path of the application uses it, but this is stated from code inspection, not a proof of non-exploitability.
+- Fix availability: `effect` 3.22.5/3.22.6 exist upstream, but Prisma 7.10.1 pins 3.20.0, the newest `prisma` dist-tag is `8.0.0-rc.45` (pre-release, major), and `npm audit fix --force` would install `prisma@6.12.0` (a downgrade/breaking change). No compatible stable fix exists without an `overrides` entry or a Prisma major upgrade. Neither was applied.
+- Other findings (`minimatch`, `tmp`, `undici` via `@nestjs/cli`/`@nestjs/mau` chains) are devDependency tooling only.
+- Proposed (needs owner approval, separate stage): re-check when Prisma 7.x publishes a patch that bumps `@prisma/config`; optionally test an npm `overrides` of `effect` to a fixed 3.x with the full test suite. Recommended classification: accepted limitation with rationale, not a merge blocker.
+
+#### Classification of open items
+
+| Item | Class | Rationale / condition |
+|---|---|---|
+| Production `AUTH_JWT_*` independent and set | **Merge blocker** | Without them the Production API fails at startup (verified locally). Owner must confirm before merge |
+| Production uses no Development credentials; `DATABASE_URL` unset | **Merge blocker** (confirm) | Option A requires it; OQ-003 |
+| Production Web/API deployments Ready after merge, rollback target known | **Merge blocker** (gate) | See post-merge below |
+| OQ-003 Production database provisioning and migration timing | Required before enabling public Production authentication | Option B plan; migrations by owner, development first |
+| OQ-005 Deployment Protection vs cross-origin Preview | Accepted limitation (for this milestone) | Local full-stack plus hosted API tests; revisit before Production go-live |
+| OQ-020 Swagger Preview protection | Accepted limitation | Preview-only, behind Deployment Protection; Production disabled by `VERCEL_ENV` |
+| Swagger Production gating | Accepted (verified) | `isSwaggerEnabled` fails closed; probe returned 404 |
+| OQ-014 `effect` via Prisma | Accepted limitation (provisional) | No runtime import; fix needs override/major; owner approval for any remediation |
+| Hosted Supavisor and scrypt timing | Required before public Production authentication | Verified only on Development API; measure on Production DB (Option B) |
+| WAF rate limit (OQ-022) | Required before public Production authentication | One Hobby rule, Log first |
+| Refresh-token retention and purge (OQ-023) | Deferred follow-up | Tokens expire (24 h, 7 d absolute); table growth only |
+| Production UI notice for unavailable auth (OQ-024) | Deferred follow-up (required before announcing Production) | Option A leaves sign-in non-functional |
+| Tenant guarantees vs future business endpoints | Deferred follow-up | Guards and tenant helpers exist and are tested; every Milestone 3+ endpoint must add tenant tests |
+| Local fixture isolation | Accepted limitation | Scripts are outside `nest build` output, loopback-only, fail closed; not run on deployment |
+| Reload signs the user out | Accepted limitation | Tokens are memory-only by design |
+
+Merge recommendation: the milestone MAY be merged with the Production database disabled (Option A), on these conditions: the owner confirms independent Production `AUTH_JWT_*` values and the Production `FRONTEND_URL` are set (or accepts that the Production API stays unbootable until they are); no Development credential is present in Production; both Production deployments are Ready after merge; the post-merge checks below pass; and PR #5 is only marked Ready after explicit approval. Rollback: Vercel instant rollback to the previous Production deployment (`62a246a`) for both projects, no database change is involved. Post-merge checks: `GET /`, `/api/v1/health` 200, `/api/v1/health/db` 503 `disabled`, `/api/v1/docs` 404, `POST /api/v1/auth/login` safe 503, unauthenticated `/api/v1/auth/me` 401, Web root and deep-link reload (`/login`, `/status`), static assets, and CORS for the Production web origin only.
 
 ## Blockers and open items
 

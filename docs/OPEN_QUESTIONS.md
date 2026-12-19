@@ -52,3 +52,10 @@ Unresolved decisions. Do not implement irreversible choices for these without ap
 - **OQ-018** `FINAL_DOCUMENT_SUBMISSION` limits (1-50 MiB, default 20, PDF/DOC/DOCX) are provisional and must be verified against the real upload architecture and storage limits (for example the Vercel request body limit and Supabase plan limits) in M6.
 - **OQ-019** Whether both completion confirmations may be disabled together, and the full completion rules (see OQ-013) for M7.
 - **OQ-020** Whether Swagger UI on Preview needs protection beyond Vercel Deployment Protection (S5). Currently it is enabled on Preview only; Production and unknown environments are disabled.
+
+## Authentication and deployment (Milestone 2, S7-B; classification in PROJECT_STATUS.md)
+
+- **OQ-021** Production authentication stance: keep the Production API without a database (Option A) at merge, or provision a separate Production database (Option B). See PROJECT_STATUS.md, S7-B.
+- **OQ-022** Public auth-route abuse protection beyond per-instance scrypt limits and account lockout: whether to add a Vercel WAF rate-limit rule (Hobby allows 1 rule, fixed window, IP/JA4 keys, per region) and its thresholds.
+- **OQ-023** Refresh-token and revoked-session retention: purge policy and scheduler (no background process exists on Vercel; candidate is a Vercel Cron or a manual operator script).
+- **OQ-024** Production web behavior while authentication is unavailable (a UI notice or disabled sign-in) and the cosmetic `503` error label (`Internal Server Error`) returned when the database is not configured.
