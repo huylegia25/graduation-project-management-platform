@@ -224,11 +224,12 @@ Follow-up verification (after owner acceptance), grouped by type:
 | Hosted (Development database) | Migration applied; status up to date; diff datasource to schema: no difference; 5 tables with RLS, 3 enums, triggers and constraints present; 0 rows of new data | pass (agent-executed, owner-authorized) |
 | Browser (local, disposable) | Student submitted report v1 and uploaded `thesis-v1.pdf`; lecturer opened the disabled-workflow project (no Progress or Documents panels) and the full project; lecturer downloaded the PDF (blob `application/pdf`, 193 bytes, starts with `%PDF-1.4`; the browser download event itself is not observable in the integrated browser); lecturer requested revisions with feedback on both; student resubmitted the report (Version 2, SUBMITTED, history kept) and uploaded `thesis-v2.pdf` (Version 2 SUBMITTED, Version 1 REVISION REQUESTED kept); UI showed "maximum size 2 MiB (this deployment temporarily limits uploads to 2 MiB; the project allows 5 MiB)" with the local environment limit set to 2 MiB; University Admin saw both versions with only Download and Cancel project (no inputs, no review or upload) and no activity panels for the disabled project | pass |
 | Hosted (Preview) | API Preview with Supabase Storage bucket, hosted upload/download smoke test | NOT done (bucket not created; owner action) |
+| Hosted (Preview deployments, latest commit `65505ac`) | Vercel status checks for both projects | Both "Deployment has completed" (success), checked 2026-12-19 via GitHub |
+| Hosted (Development Storage) | Bucket configuration and real upload/download through the Supabase adapter | NOT verified by the agent: no Supabase Storage credentials exist in the agent's local environment (by design), and Preview is behind Deployment Protection, which was not bypassed. Remains an owner check (see PROJECT_STATUS.md) |
 | Owner-confirmed | M5 Production verification (earlier); acceptance of M6 results and decisions | confirmed by the owner in the instruction |
+| Owner-captured screenshots | 8 screenshots (7 required + 1 extra progress-report approval) showing report submission, revision, resubmission, approval, document versioning, document approval, admin read-only access, upload limit and disabled workflow components | reported complete by the owner; the files are not stored in the repository and were not inspected by the agent |
 
 Not exercised in the browser (automated tests only): completed-project restriction, cross-tenant denial.
-
-No screenshots were saved to disk during these runs.
 
 ## 9. Known limitations and deferred work
 
@@ -237,7 +238,7 @@ No screenshots were saved to disk during these runs.
 - A wrongly uploaded document cannot be replaced until the lecturer requests a revision (accepted by the owner).
 - Production remains without auth/database (Option A); the migration is applied to Development only.
 - The earlier 509 recorded Milestone 5 tests were not rerun individually; the 528 count is a full run before the follow-up.
-## 10. Screenshot checklist (to capture manually; none exist yet)
+## 10. Screenshot checklist (captured by the owner: 8 files, kept outside the repository)
 
 Preparation (local, synthetic data): from `apps/api` run `npm run build`, then `npm run local:integration` (optionally set `DOCUMENT_MAX_UPLOAD_MIB=2` first to show the limit note); in `apps/web` run `npx vite --host 127.0.0.1 --port 5173` with `VITE_API_BASE_URL=http://127.0.0.1:3100`. Passwords are random per run, in the credentials file printed by the script. As `admin.a@example.test` (University Admin A, `/university/terms` then Projects): create two ACTIVE terms and publish a workflow for each: term FULL with PROGRESS_REPORTING (WEEKLY, due day 5, late allowed) and FINAL_DOCUMENT_SUBMISSION (PDF, DOCX, 5 MiB), term NONE with both components disabled. Create project "Full workflow project" (student `student.a@example.test`, supervisor `lecturer.a@example.test`) in FULL and "Disabled workflow project" (student `student.a3@example.test`, same supervisor) in NONE. Log in by typing credentials (a page reload signs out; navigate with the menu). Use a small valid PDF such as `thesis-v1.pdf`.
 
