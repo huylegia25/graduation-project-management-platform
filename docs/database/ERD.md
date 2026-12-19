@@ -161,3 +161,12 @@ for example in a shadow database). Verified in both situations and with a real `
 ## Milestone 3 addition: `academic_terms`
 
 See the full ERD in [../reports/MILESTONE_3_EVIDENCE.md](../reports/MILESTONE_3_EVIDENCE.md#3-database). Migration `20261219120000_create_academic_terms` adds `academic_terms` (FK `university_id` RESTRICT, unique (`university_id`, `code`), CHECK `end_date > start_date`) and enum `term_status`; it is verified on disposable PostgreSQL only and not applied to Supabase.
+## Milestone 4 addition: workflow configuration
+
+```mermaid
+erDiagram
+  academic_terms ||--o{ workflow_configurations : has
+  workflow_configurations ||--o{ workflow_configuration_components : contains
+  workflow_component_definitions ||--o{ workflow_configuration_components : defines
+  users ||--o{ workflow_configurations : created_or_published
+```

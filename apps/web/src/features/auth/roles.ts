@@ -8,6 +8,7 @@ export const ROUTES = {
   platformUniversities: '/platform/universities',
   universityUsers: '/university/users',
   universityTerms: '/university/terms',
+  universityTermWorkflow: '/university/terms/:termId/workflow',
 } as const
 
 /** Landing path per role. Client-side routing only; the backend authorizes every request. */

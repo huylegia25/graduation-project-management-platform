@@ -59,3 +59,9 @@ Unresolved decisions. Do not implement irreversible choices for these without ap
 - **OQ-022** Public auth-route abuse protection beyond per-instance scrypt limits and account lockout: whether to add a Vercel WAF rate-limit rule (Hobby allows 1 rule, fixed window, IP/JA4 keys, per region) and its thresholds.
 - **OQ-023** Refresh-token and revoked-session retention: purge policy and scheduler (no background process exists on Vercel; candidate is a Vercel Cron or a manual operator script).
 - **OQ-024** Production web notice implemented in S7-C (`VITE_AUTH_ENABLED=false`, D-020). Still open: the cosmetic `503` error label (`Internal Server Error`) returned when the database is not configured.
+
+## Milestone 4 (workflow configuration)
+
+- OQ-M4-1 (RESOLVED by owner): Project creation (Milestone 5) is blocked when the academic term has no published workflow configuration.
+- OQ-M4-2 (RESOLVED by owner, to implement in Milestone 5): a registration request pins the published configuration version at submission. On approval the project snapshot is copied from that pinned version, even if a newer version was published meanwhile (superseded versions stay readable because they are immutable). This is consistent with AGENTS.md sections 5 and 7A; the only nuance is that "only published configurations are applied" is read as "a configuration that was published", which includes a version since superseded.
+- OQ-M4-3 (RESOLVED by owner): Closed terms cannot be configured.

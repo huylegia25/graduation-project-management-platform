@@ -81,11 +81,66 @@ async function getOne<T>(path: string): Promise<ApiResult<T>> {
 
 /** Mutations are never replayed automatically. */
 async function mutate(
-  method: 'POST' | 'PATCH',
+  method: 'POST' | 'PATCH' | 'PUT',
   path: string,
   body?: unknown,
 ): Promise<ApiResult<unknown>> {
   return authSession.request(`${PREFIX}${path}`, { method, body })
+}
+
+/** Contracts mirrored from apps/api/src/workflow. */
+export interface CatalogComponent {
+  key: string
+  version: number
+  displayName: string
+  description: string | null
+  settingsSchema: JsonSchema
+}
+
+export interface JsonSchema {
+  type?: string
+  enum?: unknown[]
+  default?: unknown
+  description?: string
+  minimum?: number
+  maximum?: number
+  items?: JsonSchema
+  properties?: Record<string, JsonSchema>
+  required?: string[]
+}
+
+export type WorkflowStatus = 'DRAFT' | 'PUBLISHED' | 'SUPERSEDED'
+
+export interface WorkflowComponentRecord {
+  key: string
+  definitionVersion: number
+  displayName: string
+  enabled: boolean
+  settings: Record<string, unknown> | null
+}
+
+export interface WorkflowConfigurationRecord {
+  id: string
+  termId: string
+  version: number
+  status: WorkflowStatus
+  publishedAt: string | null
+  createdAt: string
+  components: WorkflowComponentRecord[]
+}
+
+export interface TermWorkflowRecord {
+  termId: string
+  termStatus: TermStatus
+  draft: WorkflowConfigurationRecord | null
+  published: WorkflowConfigurationRecord | null
+  history: { id: string; version: number; status: WorkflowStatus; publishedAt: string | null; createdAt: string }[]
+}
+
+export interface WorkflowComponentInput {
+  key: string
+  enabled: boolean
+  settings: Record<string, unknown> | null
 }
 
 export const platformApi = {
@@ -119,4 +174,10 @@ export const universityApi = {
   terms: (query: Query) => getPage<TermRecord>('/admin/terms', query),
   createTerm: (body: unknown) => mutate('POST', '/admin/terms', body),
   updateTerm: (id: string, body: unknown) => mutate('PATCH', `/admin/terms/${id}`, body),
+  term: (id: string) => getOne<TermRecord>(`/admin/terms/${id}`),
+  workflowCatalog: () => getOne<CatalogComponent[]>('/admin/workflow/catalog'),
+  termWorkflow: (termId: string) => getOne<TermWorkflowRecord>(`/admin/terms/${termId}/workflow`),
+  saveWorkflowDraft: (termId: string, components: WorkflowComponentInput[]) =>
+    mutate('PUT', `/admin/terms/${termId}/workflow/draft`, { components }),
+  publishWorkflow: (termId: string) => mutate('POST', `/admin/terms/${termId}/workflow/draft/publish`),
 }

@@ -111,7 +111,7 @@
 - Strategy: manual CLI (`npm run db:seed:dry-run` / `db:seed:apply` after `npm run build`), never run by build, deployment, or startup. One transaction on `DIRECT_URL` (session pooler, strict TLS) with an advisory lock; missing rows are created, identical rows are left unchanged (`is_active` ignored, never reactivated), any difference in display name, description, or settings schema aborts and rolls back everything. Never update, upsert, or delete; changes ship as a new version. Dry-run is the default, runs in a read-only transaction, and only `--apply` writes.
 - Fail-closed guards: `SEED_EXPECTED_PROJECT_REF` (passed in the command environment, never stored) must match both `DIRECT_URL` and `DATABASE_URL`; Supabase pooler host and port 5432 only; refuses `NODE_ENV=production` and any Vercel environment. There is no loopback exception. Output contains only masked identifiers, keys, versions, and outcomes.
 - Unit tests use a mock transaction: they verify the logic, transaction usage, and error propagation, not real database rollback. Real database behavior is verified at the apply gate and in S6.
-- Settings validation (library choice, for example Ajv) is deferred to Milestone 4 with its own dependency approval.
+- Settings validation is implemented in Milestone 4 by a small hand-written validator (no Ajv); see D-022.
 - The advisory lock statement must cast its result (`pg_advisory_xact_lock(...)::text`): Prisma `queryRaw` fails with P2010 on the `void` result. The guard requires both `DIRECT_URL` (session pooler, 5432) and `DATABASE_URL` (transaction pooler, 6543) to match the expected project reference.
 
 ## D-010: API foundation: Swagger, validation, error handling (Milestone 1, S5)
@@ -326,3 +326,15 @@ SEED_EXPECTED_PROJECT_REF=<dev-project-ref> npm run db:bootstrap-admin:apply    
 - Boundary: PLATFORM_ADMIN manages universities and University Admin accounts only; it has no access to lecturer, student or term data (`/admin/*` is UNIVERSITY_ADMIN only). UNIVERSITY_ADMIN scope comes from the authenticated principal, and out-of-scope records return 404.
 - Deactivation raises `session_version` and revokes open session families; accounts and history are never deleted.
 - Academic terms: table `academic_terms` (unique code per university, `end_date > start_date`, immutable id/university/created_at). Status values PLANNED/ACTIVE/CLOSED are provisional. Term code is immutable after creation.- Owner accepted this policy and the status values on 2026-12-19; the migration is applied to Supabase Development.
+
+## D-022: Workflow configuration per academic term (Milestone 4)
+
+- Tables `workflow_configurations` (one per term and version; status DRAFT/PUBLISHED/SUPERSEDED; at most one DRAFT and one PUBLISHED per term) and `workflow_configuration_components` (component key + definition version, `is_enabled`, JSON settings). Integrity is enforced in PostgreSQL (composite FK to term+university, status-transition and immutability triggers, components writable only on a DRAFT, only active definitions).
+- Settings are validated on the server against the catalog JSON Schema by a hand-written validator for the schema subset the catalog uses (no Ajv dependency). Disabled components store NULL settings; components not sent are treated as absent.
+- Editing a published configuration means saving a new draft (version + 1); publishing supersedes the previous published one. Closed terms cannot be configured (409). Only UNIVERSITY_ADMIN of the owning university; foreign terms return 404.
+- `created_by` and `published_by` with timestamps are the audit trail until `audit_logs` (Milestone 7).
+- `project_workflow_snapshots` tables are deferred to Milestone 5 (no `projects` table yet); `GET /admin/terms/:termId/workflow/snapshot-preview` shows what a new project would copy.
+- Status: implemented locally; hosted migration pending owner approval.
+- Owner approvals (2026-12-19): Development migration; snapshot tables deferred to Milestone 5; CLOSED terms cannot be configured; keep the hand-written validator (no Ajv); audit logs deferred to Milestone 7; project creation is blocked when the term has no published configuration; a registration pins the published version at submission and the project snapshot is copied from that pinned version (Milestone 5).
+- Applied to Supabase Development only (project `bmyr...dsbp`): `prisma migrate deploy` succeeded, `migrate status` up to date (5 migrations), `migrate diff` datasource to schema empty. Production unchanged (Option A).
+- UI fix found during browser smoke test: after publishing, the editor is re-keyed on the published configuration id so the new draft is prefilled from the published settings.

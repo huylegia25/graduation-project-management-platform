@@ -190,6 +190,7 @@ export const MIGRATION_1 =
 export const MIGRATION_2 = '20261215164500_secure_prisma_migrations_table';
 export const MIGRATION_3 = '20261216120000_create_authentication_tables';
 export const MIGRATION_4 = '20261219120000_create_academic_terms';
+export const MIGRATION_5 = '20261220120000_create_workflow_configurations';
 
 export function migrationDirectories(): string[] {
   return readdirSync(MIGRATIONS_DIR, { withFileTypes: true })

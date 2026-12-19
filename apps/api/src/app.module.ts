@@ -4,9 +4,10 @@ import { AppService } from './app.service.js';
 import { AdministrationModule } from './administration/administration.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { HealthModule } from './health/health.module.js';
+import { WorkflowModule } from './workflow/workflow.module.js';
 
 @Module({
-  imports: [AuthModule, AdministrationModule, HealthModule],
+  imports: [AuthModule, AdministrationModule, WorkflowModule, HealthModule],
   controllers: [AppController],
   providers: [AppService],
 })
