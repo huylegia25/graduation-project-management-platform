@@ -336,7 +336,7 @@ function RegistrationDialog({ id, role, onClose, onChanged }: DetailProps) {
                   <TextField label="Description" multiline minRows={3} value={description} onChange={(e) => setDescription(e.target.value)} slotProps={{ htmlInput: { maxLength: 4000 } }} />
                   <TextField select label="Preferred lecturer" value={preferredId} onChange={(e) => setPreferredId(e.target.value)}>
                     {!detail.rules.requireLecturerPreference && <MenuItem value="">No preference</MenuItem>}
-                    {(options?.lecturers ?? []).map((l) => (
+                    {[...(detail.preferredLecturer ? [detail.preferredLecturer] : []), ...(options?.lecturers ?? []).filter((l) => l.id !== detail.preferredLecturer?.id)].map((l) => (
                       <MenuItem key={l.id} value={l.id}>
                         {l.fullName}
                       </MenuItem>

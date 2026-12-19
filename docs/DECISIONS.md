@@ -342,19 +342,19 @@ SEED_EXPECTED_PROJECT_REF=<dev-project-ref> npm run db:bootstrap-admin:apply    
 
 ## D-023: Registration pinning and project snapshots (Milestone 5)
 
-- Status: implemented locally; hosted migration `20261221120000_create_projects_and_registrations` pending owner approval.
+- Status: accepted by the owner (2026-12-19); migration `20261221120000_create_projects_and_registrations` applied to Supabase Development only.
 - A registration stores `workflow_configuration_id` (the PUBLISHED version at submission; immutable by trigger). Approval creates the project, its student and supervisor rows and the snapshot from that pinned version in one transaction, after `SELECT ... FOR UPDATE` on the registration (a concurrent double approval yields 200 + 409 and one project). A pinned version that became SUPERSEDED is still valid; DRAFT is never valid.
 - `project_workflow_snapshots` / `project_workflow_component_snapshots` copy the configuration version, component key, definition version, enabled flag and settings. They are append-only (UPDATE and DELETE are rejected by triggers) and one snapshot exists per project.
 - Submission and project creation are blocked without a published configuration (`WORKFLOW_NOT_PUBLISHED`), in CLOSED terms (`TERM_CLOSED`), and for registrations when TOPIC_REGISTRATION is disabled (`REGISTRATION_NOT_AVAILABLE`). Review rules (`lecturerApprovalRequired`, `requireLecturerPreference`) are read from the pinned version.
 - One project per student per term (DB unique). A student may hold only one open (PENDING or REVISION_REQUESTED) registration per term; after a rejection a new one may be submitted.
 
-## D-024: Registration status machine and reviewers (Milestone 5, provisional, needs owner approval)
+## D-024: Registration status machine and reviewers (Milestone 5, ACCEPTED by the owner 2026-12-19)
 
 - PENDING -> APPROVED | REJECTED | REVISION_REQUESTED; REVISION_REQUESTED -> PENDING by student resubmission; APPROVED and REJECTED are terminal. History is the append-only `registration_request_events`. No withdraw/cancel.
 - Reviewer rule (resolves OQ-016 provisionally): the preferred lecturer reviews only when the pinned `lecturerApprovalRequired` is true; a non-preferred lecturer gets 404. UNIVERSITY_ADMIN may always review in-tenant and must name the supervisor when no preferred lecturer exists. An approving lecturer becomes the supervisor. Reject and request-revision require a comment. A closed term blocks review.
 - Resubmission keeps the existing preferred lecturer when none is sent.
 
-## D-025: Direct project creation (Milestone 5, provisional, needs owner approval)
+## D-025: Direct project creation (Milestone 5, ACCEPTED by the owner 2026-12-19)
 
 - `POST /projects` (UNIVERSITY_ADMIN) is allowed only when the term's published configuration has TOPIC_REGISTRATION disabled or absent (AGENTS.md section 6, strict reading); otherwise `DIRECT_CREATION_NOT_ALLOWED`. Source ADMIN_CREATED; the snapshot is copied from the configuration published at creation time. It needs an active student, 1 to 5 active lecturers of the same university, and no existing project or open registration for the student.
 - Projects have no edit, cancel or group UI in this milestone.

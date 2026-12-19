@@ -194,7 +194,17 @@ Missing published configuration (a draft does not count); v1 then registration, 
 4. Lecturer A approved in the UI: "Approved. The project was created." and history showed Submitted and Approved events.
 5. Admin Projects page: project from "Online registration", snapshot "from configuration v1", PROGRESS_REPORTING `frequency: BIWEEKLY`, TOPIC_REGISTRATION settings; `GET /projects/:id` returned the same (version 1, BIWEEKLY) although v2 (WEEKLY) was current.
 
-Result: pass. The New project dialog, the direct-creation block and other negative paths were verified by database integration tests, not in the browser. The launcher needed no change; the term and workflow were created through the API/UI.
+Result: pass. 
+
+### 9.2b Follow-up browser smoke test (revision and direct creation)
+
+Lecturer A requested a revision (an empty comment was refused by the UI, then "Please narrow the scope." was recorded); Student A resubmitted and the history showed Submitted, Revision requested and Resubmitted, status back to Pending with the preferred lecturer kept. University Admin New project: in the term with Topic Registration enabled the API answered 409 and the dialog showed "Projects cannot be created directly while online topic registration is enabled for this term."; in the term with Topic Registration disabled the project was created (source "Admin created", snapshot from configuration v1, TOPIC_REGISTRATION disabled). Result: pass.
+
+### 9.2c Supabase Development migration
+
+Target `bmyr...dsbp` (both URLs, session pooler 5432 for the CLI); `migrate status` showed exactly `20261221120000_create_projects_and_registrations` pending; `prisma migrate deploy` exit 0; afterwards `migrate status` up to date (6 migrations), `migrate diff` no difference, 7/7 tables, RLS enabled on all, 8 triggers, 0 projects and registrations. No accounts seeded; Production untouched.
+
+Other negative paths were verified by database integration tests. The launcher needed no change; the term and workflow were created through the API/UI.
 
 ### 9.3 Consolidated regression
 
@@ -220,8 +230,8 @@ Preparation: `cd apps\api; npm run build; npm run local:integration` (credential
 ## 11. Known limitations
 
 - One student per project, one project per student per term; no group UI, no project editing, cancellation or withdrawal of registrations.
-- Direct creation is strictly limited to terms where TOPIC_REGISTRATION is disabled or absent (D-025); owner confirmation needed.
-- Reviewer fallback to University Admin and the lecturer-approval semantics are provisional (D-024, OQ-016).
+- Direct creation is strictly limited to terms where TOPIC_REGISTRATION is disabled or absent (D-025); owner-accepted.
+- Reviewer fallback to University Admin and the lecturer-approval semantics are provisional (D-024, OQ-016); owner-accepted.
 - Reviewer assignment is by the student's preferred lecturer only; there is no allocation or queue policy.
 - No notifications or audit log yet (Milestones 6 and 7); `registration_request_events` is the only history.
 - Lists use a status filter and pagination only; no search.
