@@ -8,6 +8,9 @@ Last updated: 2026-12-23 (Milestone 5 COMPLETED, merged as `a268710`; Milestone 
 - PR #1 (branch `feat/milestone-0-health-check`, 9 commits) was squash-merged into `main` as commit
   `cdf2a53d39b4c1835c112486ef103070b8ed9179` (merged 2026-12-12T23:28:03Z UTC). PR #2 (docs) was squash-merged as
   `f3d78c8`. The feature branches have not been deleted.
+- **Milestone 6 follow-up:** Draft PR #11 (`feature/milestone-6-workflow-execution`) is open; both Vercel Preview
+  deployments reported "Deployment has completed" (checked via GitHub status checks; hosted storage not tested because
+  the bucket is not yet created).
 - **Milestone 1 (backend foundation and database): COMPLETED.** PR #3 (branch `feat/milestone-1-backend-foundation`)
   was squash-merged into `main` as `a0e51f8`; S1-S7 are completed, Preview-verified and Production-verified by the
   owner. The feature branch has not been deleted. See "Milestone 1" below.
