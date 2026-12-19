@@ -1,6 +1,6 @@
-﻿# Project Status
+# Project Status
 
-Last updated: 2026-12-19 (Production database provisioning)
+Last updated: 2026-12-20 (focused Production hosted smoke verified)
 
 ## Summary
 
@@ -22,9 +22,10 @@ Last updated: 2026-12-19 (Production database provisioning)
   to the recorded runs. A full suite rerun on the squash commit was outside that verification.
   The unchanged Windows Backspace test failed again in an isolated Milestone 7 run.
   [Milestone 7 evidence and checklist](./reports/MILESTONE_7_EVIDENCE.md).
-- **Milestone 8 (dashboards, tests and documentation): COMPLETED.** PR #13 was squash-merged as `5c23645c81a9b287c20dfea11654b1dc6df8cae5`. The agent verified the single new commit on `origin/main` and its matching tree with the PR branch, then fast-forwarded local `main`. The owner accepted all six screenshots and confirmed successful Web and API Production deployments. Hosted functional end-to-end verification remains pending under Option A. The local Chrome and automated results, including the known Windows Backspace failure, are preserved in the evidence. Supabase Development has all ten migrations and the recorded schema diff was empty.
+- **Milestone 8 (dashboards, tests and documentation): COMPLETED.** PR #13 was squash-merged as `5c23645c81a9b287c20dfea11654b1dc6df8cae5`. The agent verified the single new commit on `origin/main` and its matching tree with the PR branch, then fast-forwarded local `main`. The owner accepted all six screenshots and confirmed successful Web and API Production deployments under Option A at milestone closure. The local Chrome and automated results, including the known Windows Backspace failure, are preserved in the evidence. Supabase Development has all ten migrations and the recorded schema diff was empty.
   [Milestone 8 evidence](./reports/MILESTONE_8_EVIDENCE.md) · [Demo guide](./reports/DEMO_GUIDE.md).
-- **Final deployment and handover:** the owner accepted M0–M8 and authorized provisioning of the separate Supabase Production database. All ten migrations, four active workflow definitions and one active tenantless Platform Admin requiring a first-login password change are verified. Connecting the Vercel runtime remains a separate approval under Option A. [Production provisioning record](./reports/PRODUCTION_HANDOVER.md#production-provisioning-record).
+- **Final deployment and handover:** PR #14 was squash-merged as `d0a7222a4859039847e3cb823db62c250447dfc3` and local `main` was fast-forwarded. The separate Production database has all ten verified migrations and four workflow definitions. Production API liveness, exact-origin CORS, the bootstrapped Platform Admin's first sign-in and mandatory password change, and the authenticated database read passed. Direct read-only checks verified the private Storage bucket. The owner activated and redeployed Production Web and verified Platform Admin sign-in, dashboard access, Universities access and sign-out. The focused hosted smoke results are recorded below. [Production verification](./reports/PRODUCTION_HANDOVER.md#production-web-activation).
+- **Focused hosted defense smoke: PASSED.** Both synthetic universities and all seven demo accounts are provisioned. Group registration and approval, weekly reporting, private file integrity, tenant isolation, evaluation and all three confirmations passed. After PR #15 squash commit `348d305b8893a8dca281ab776adb57c56f3b976e` deployed, the existing project completed successfully. The graduate retained read-only history and authorized PDF access, received the expected notices and was denied new registration. University B retains an active biweekly project. The owner saved all seven credentials in the vault. [Hosted smoke record](./reports/PRODUCTION_HANDOVER.md#focused-hosted-demo-result) · [Defense walkthrough](./reports/DEMO_GUIDE.md#production-defense-walkthrough).
 - **Milestone 0: COMPLETED** (approved by the owner on 2026-12-13).
 - PR #1 (branch `feat/milestone-0-health-check`, 9 commits) was squash-merged into `main` as commit
   `cdf2a53d39b4c1835c112486ef103070b8ed9179` (merged 2026-12-12T23:28:03Z UTC). PR #2 (docs) was squash-merged as
