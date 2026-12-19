@@ -1,6 +1,6 @@
 ﻿# Project Status
 
-Last updated: 2026-12-19 (Milestone 2 in progress: S5 bootstrap CLI implemented locally; S4 global authentication/RBAC/tenant foundation implemented locally; S3 local; S2-A and S2-B completed)
+Last updated: 2026-12-19 (Milestone 2 in progress: S3-S5 pushed to Draft PR #5 and deployed to Preview; bootstrap CLI dry-run verified on Development, no Platform Admin created yet; S2-A and S2-B completed)
 
 ## Summary
 
@@ -455,12 +455,23 @@ Milestone 2 is the next milestone and has NOT STARTED.
 - Still open: bootstrap CLI, hosted scrypt/Supavisor verification, WAF/rate limiting, Production DB readiness,
   purge job, OQ-014, owner decisions listed in D-016.
 
-### Milestone 2, S5: first Platform Admin bootstrap CLI and S4 finalizations (implemented locally; not pushed)
+### Milestone 2, S5: first Platform Admin bootstrap CLI and S4 finalizations (pushed to Preview)
 
 - S4 finalizations: `logout-all` allowed for `must_change_password` accounts; stable `PASSWORD_CHANGE_REQUIRED` code on the restricted 403; 404 for cross-tenant access approved. D-017.
 - CLI: `npm run db:bootstrap-admin:dry-run` (default) and `db:bootstrap-admin:apply`, guarded by the seed target guard, interactive input, advisory-locked single-transaction creation. **Not executed against Supabase Development or Production.** The real Development Platform Admin is not created and awaits explicit owner approval.
 - Tests (disposable embedded PostgreSQL only): `src/database/bootstrap/bootstrap.spec.ts` (unit) and `test/db/bootstrap-admin.db-spec.ts` (9 database tests including concurrent creation, rollback and first login).
 - Still open: real admin creation approval, hosted scrypt/Supavisor verification, WAF/rate limiting, Production DB readiness, purge job, OQ-014.
+
+### Milestone 2, S3-S5: published to Preview and verified (owner results unless stated)
+
+- Published: S3-S5 commits pushed to `feat/milestone-2-authentication` (Draft PR #5, kept as Draft). Both Vercel Preview checks succeeded for `3b2377d` (agent-observed via GitHub statuses) and are re-checked for the final HEAD below.
+- Hosted API smoke tests on `3b2377d` (owner, manual): **12/12 passed** (public routes, Swagger, 401 handling for protected routes, generic login failure, refresh/logout with invalid tokens, CORS, regression checks). No database writes.
+- Bootstrap prompt bug (found by the owner on Windows PowerShell): `npm run db:bootstrap-admin:dry-run` printed the target line and then showed no prompt. Root cause (reproduced with synthetic input): `terminal-prompt.ts` printed the question itself and then called `rl.question('')`; readline's redraw (cursor to column 1, clear to end) erased the printed text, leaving a blank line while the CLI waited for input. Ctrl+C then reported "Input was cancelled".
+- Fix `2b5579a`: readline draws the question; input muting starts only after it was drawn. `6da1105` removed a control-character regex from the spec. Regression test: `terminal-prompt.spec.ts` renders a minimal terminal screen and asserts the prompt stays visible for ordinary and hidden prompts (fails without the fix); the other prompt tests still cover no echo, Backspace, Enter, Ctrl+C and raw-mode restore.
+- Owner-verified on real Windows PowerShell: email and full-name prompts visible and echoed; password and confirmation prompts visible with hidden input; sequential prompt run returned lengths `16 10 2 true`; Ctrl+C returned `ABORTED` with exit code 1; the terminal behaved normally afterwards.
+- Development dry-run (owner, approved Supabase Development project): succeeded. It reported that the first PLATFORM_ADMIN would be created with `university_id` NULL and `must_change_password` true, and that no data was written. **Apply has not been run; no Platform Admin exists.**
+- Unresolved: Web-to-API connectivity on Preview. Deployment Protection on the API Preview is a suspected cause but has not been verified. No configuration was changed; to be diagnosed before the Web integration milestone.
+- Still open: owner approval to create the Development Platform Admin, hosted scrypt/Supavisor verification, WAF/rate limiting, Production database readiness and Production `AUTH_JWT_*`, purge job, OQ-014.
 
 ## Blockers and open items
 
