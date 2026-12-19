@@ -784,6 +784,14 @@ Owner accepted the Milestone 3 decisions (temporary passwords with mandatory cha
 - Consolidated local verification: API unit 170, e2e 23, DB integration 205, web 130 (528 total), oxlint, API build, web eslint and build: pass.
 - Local browser smoke test (disposable PostgreSQL, synthetic data): group project with both components; student submitted a report and uploaded a PDF; lecturer requested a revision (empty feedback blocked) and approved the document.
 
+### Milestone 6 follow-up (owner decisions 2026-12-19)
+
+- Owner accepted M6 functionality and verification, OQ-017 (UTC+07:00, period 1 from snapshot creation), the current document revision behavior, M7 for completion and the preserved graduation restrictions.
+- Added a Supabase Storage adapter (private bucket `project-documents`, backend-only service key) next to the local driver; fail closed when neither is configured; temporary hosted limit 3 MiB (effective limit = min(snapshot, environment), shown in the UI, 413 from the API). The hosted bucket is NOT created yet (owner action, README); Production storage not configured.
+- Migration `20261223120000_progress_reports_and_final_documents` **applied to Supabase Development only** (owner-authorized; target `bmyr...dsbp`; exactly that one migration was pending out of 8; `migrate deploy` exit 0; `migrate status` up to date; `migrate diff` datasource to schema: no difference; 5 tables with RLS, 3 enums, 2 triggers per table, PK/FK/check constraints present, every public table has RLS; 8 of 8 migrations finished; 0 reports, 0 documents, 0 projects, 1 user; no hosted data seeded). Production untouched (Option A).
+- Verification this round: 6 new unit tests (adapter and limit) and 1 new DB test (effective limit), `activities.db-spec` 14 pass, API unit 176 pass, web projects 5 pass, oxlint, API build, web build, eslint pass. The full DB and e2e suites were not repeated (unchanged since the 528-test run). Browser checks: resubmission after revision, document v2 after revision, real PDF download, University Admin read-only, disabled components (see evidence section 8).
+- Hosted verification: pending (Preview deployment, bucket creation and hosted smoke test are owner/hosted steps).
+
 ## Milestone 4 (historical verification notes)
 ### Milestone 4: verification and Development migration (agent-executed)
 

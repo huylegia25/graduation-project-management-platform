@@ -516,6 +516,28 @@ describe('Milestone 6 progress reports and final documents (disposable PostgreSQ
       ).toHaveLength(0);
     });
 
+    it('applies the environment upload limit below the snapshot limit without changing the snapshot', async () => {
+      const s = await student();
+      const project = await newProject([documents(['PDF'], 5)], [s]);
+      process.env.DOCUMENT_MAX_UPLOAD_MIB = '1';
+      try {
+        const rules = (await call('get', `/projects/${project}/documents`, s.token))
+          .body.rules;
+        expect(rules).toMatchObject({
+          maxFileSizeMiB: 1,
+          snapshotMaxFileSizeMiB: 5,
+          environmentMaxFileSizeMiB: 1,
+        });
+        const big = Buffer.concat([PDF, Buffer.alloc(1024 * 1024 + 1)]);
+        expect((await upload(s.token, project, big, 'big.pdf')).status).toBe(413);
+      } finally {
+        delete process.env.DOCUMENT_MAX_UPLOAD_MIB;
+      }
+      const after = (await call('get', `/projects/${project}/documents`, s.token))
+        .body.rules;
+      expect(after.maxFileSizeMiB).toBe(5);
+    });
+
     it('denies disabled components, outsiders, other tenants and read-only projects', async () => {
       const s = await student();
       const off = await newProject([progress('WEEKLY')], [s]);

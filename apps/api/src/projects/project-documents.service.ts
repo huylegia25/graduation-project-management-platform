@@ -21,6 +21,7 @@ import {
 } from './activity-context.js';
 import {
   DOCUMENT_STORAGE,
+  environmentUploadLimitMiB,
   newStorageKey,
   type DocumentStorage,
 } from './document-storage.js';
@@ -54,7 +55,10 @@ const MIB = 1024 * 1024;
 
 export interface DocumentRules {
   allowedFileTypes: FileType[];
+  /** Effective limit: the smaller of the snapshot limit and the environment limit. */
   maxFileSizeMiB: number;
+  snapshotMaxFileSizeMiB: number;
+  environmentMaxFileSizeMiB: number | null;
 }
 
 const documentInclude = {
@@ -100,7 +104,10 @@ export interface DownloadedDocument {
   contentType: string;
 }
 
-export function documentRules(settings: unknown): DocumentRules {
+export function documentRules(
+  settings: unknown,
+  environmentLimitMiB: number | null = null,
+): DocumentRules {
   const s = (settings ?? {}) as Record<string, unknown>;
   const types = Array.isArray(s.allowedFileTypes)
     ? (s.allowedFileTypes.filter(
@@ -111,7 +118,14 @@ export function documentRules(settings: unknown): DocumentRules {
   if (types.length === 0 || typeof size !== 'number' || size < 1) {
     throw new CodedConflictException(ERROR_CODES.COMPONENT_DISABLED);
   }
-  return { allowedFileTypes: types, maxFileSizeMiB: size };
+  const effective =
+    environmentLimitMiB === null ? size : Math.min(size, environmentLimitMiB);
+  return {
+    allowedFileTypes: types,
+    maxFileSizeMiB: effective,
+    snapshotMaxFileSizeMiB: size,
+    environmentMaxFileSizeMiB: environmentLimitMiB,
+  };
 }
 
 const cleanFilename = (raw: string): string =>
@@ -180,7 +194,7 @@ export class ProjectDocumentsService {
       projectId,
       FINAL_DOCUMENT_SUBMISSION,
     );
-    const rules = documentRules(context.settings);
+    const rules = documentRules(context.settings, environmentUploadLimitMiB());
     const rows = await client.projectDocument.findMany({
       where: { projectId, universityId: context.universityId },
       include: documentInclude,
@@ -222,7 +236,7 @@ export class ProjectDocumentsService {
       throw new NotFoundException();
     }
 
-    const rules = documentRules(context.settings);
+    const rules = documentRules(context.settings, environmentUploadLimitMiB());
     const filename = cleanFilename(rawFilename);
     const type = detectType(filename);
     if (!filename || !type || !rules.allowedFileTypes.includes(type)) {

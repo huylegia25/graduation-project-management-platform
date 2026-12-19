@@ -62,7 +62,12 @@ export interface DocumentRecord {
 }
 
 export interface DocumentsRecord {
-  rules: { allowedFileTypes: string[]; maxFileSizeMiB: number }
+  rules: {
+    allowedFileTypes: string[]
+    maxFileSizeMiB: number
+    snapshotMaxFileSizeMiB: number
+    environmentMaxFileSizeMiB: number | null
+  }
   readOnly: boolean
   canUpload: boolean
   documents: DocumentRecord[]

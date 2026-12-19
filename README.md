@@ -28,13 +28,25 @@ Never commit secrets and never put secrets in `VITE_` variables.
 | `DIRECT_URL` | api | Secret | Migration and seed connection (Supabase session pooler or direct, port 5432). Used only by Prisma CLI and the seed CLI; not needed by the hosted runtime. |
 | `FRONTEND_URL` | api | Config | Comma-separated list of allowed browser origins (bare origins only: no wildcards, credentials, path, query, or fragment) |
 | `DATABASE_SSL_CA` | api | Config (optional) | PEM CA that overrides the embedded Supabase Root 2021 CA for database TLS verification |
-| `DOCUMENT_STORAGE_DIR` | api | Config (optional) | Local directory for private final documents (development only); unset means uploads return 503 |
+| `DOCUMENT_STORAGE_DIR` | api | Config (optional) | Local directory for private final documents (development only); takes precedence over Supabase Storage |
+| `SUPABASE_URL` | api | Config (optional) | Supabase project URL for private document storage (backend only) |
+| `SUPABASE_SERVICE_ROLE_KEY` | api | Secret (optional) | Server-side key for the private `project-documents` bucket; never expose to the browser |
+| `DOCUMENT_STORAGE_BUCKET` | api | Config (optional) | Bucket name, default `project-documents` |
+| `DOCUMENT_MAX_UPLOAD_MIB` | api | Config (optional) | Environment upload limit; default 3 with Supabase Storage; effective limit is the smaller of this and the snapshot limit |
+
 | `PORT` | api | Config | Local listening port (default 3000) |
 | `SWAGGER_ENABLED` | api | Config (optional) | `true` enables Swagger locally regardless of `NODE_ENV`; ignored on Vercel |
 | `SEED_EXPECTED_PROJECT_REF` | api | Config (per command) | 20-character Supabase Development project reference required by the seed CLI; pass it in the command environment, do not store it in `.env` |
 | `VITE_API_BASE_URL` | web | Public config | API base URL for the matching environment |
 | `VITE_AUTH_ENABLED` | web | Public config (optional) | Build-time flag. Only the value `false` replaces the sign-in form with an "unavailable" notice. Unset or any other value keeps sign-in enabled. Set `false` on the **Production** web project only while the Production API has no database (D-020); leave unset in Preview and Development. Not a security control. |
 | `AUTH_JWT_SECRET` / `AUTH_JWT_ISSUER` / `AUTH_JWT_AUDIENCE` | api | Secret / Config / Config | Required in every environment, including Production without a database (the API will not start without them). Production values must be independent of Development. |
+
+### Private document storage (Development bucket setup, owner action)
+
+1. In the Supabase **Development** project (not Production): Storage, New bucket, name `project-documents`, leave **Public bucket OFF**. Optionally set a file size limit of 3 MB and allowed MIME types `application/pdf`, `application/msword`, `application/vnd.openxmlformats-officedocument.wordprocessingml.document` (the API already validates type and size).
+2. Do not add any storage policies: the API accesses the bucket only with the service role key, so anonymous and authenticated clients have no access.
+3. In Project Settings, API, copy the project URL and the `service_role` key. In the Vercel **API** project, add `SUPABASE_URL` (Config) and `SUPABASE_SERVICE_ROLE_KEY` (Secret) for the **Preview/Development** environment only; optionally `DOCUMENT_STORAGE_BUCKET`. Do not set them for Production and do not prefix them with `VITE_`.
+4. Redeploy the API Preview. Hosted uploads are limited to 3 MiB per file (temporary, below the Vercel request body limit of about 4.5 MB); the UI shows the effective limit. Larger files need direct uploads to private storage with signed URLs (future work, not implemented). Without the variables, uploads fail closed with 503 `STORAGE_NOT_CONFIGURED`.
 
 Development and Preview use Supabase Development; Production has **no** database configured in Milestone 1
 (OQ-003) and must never receive Development credentials.

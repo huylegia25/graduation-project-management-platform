@@ -161,7 +161,7 @@ export function describeProjectFailure(result: Extract<ApiResult<unknown>, { ok:
     case 404:
       return 'The record was not found.'
     case 413:
-      return 'The file is larger than the maximum size allowed for this project.'
+      return 'The file is larger than the maximum size allowed for this project or deployment (see the limit shown above).'
     case 415:
       return 'The file type or content is not allowed for this project.'
     case 409:

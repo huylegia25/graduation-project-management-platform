@@ -106,7 +106,7 @@ erDiagram
   }
 ```
 
-Enums: `submission_status` (SUBMITTED, REVISION_REQUESTED, APPROVED), `review_decision` (APPROVE, REQUEST_REVISION), `document_file_type` (PDF, DOC, DOCX).
+Enums: `submission_status` (SUBMITTED, REVISION_REQUESTED, APPROVED), `review_decision` (APPROVED, REVISION_REQUESTED in the database; the API accepts APPROVE / REQUEST_REVISION), `document_file_type` (PDF, DOC, DOCX).
 
 ## 5. API summary (`/api/v1/projects/:projectId`)
 
@@ -143,7 +143,7 @@ sequenceDiagram
   A-->>S: attachment
 ```
 
-Only the local driver exists (`DOCUMENT_STORAGE_DIR`); unset means 503 (fail closed). Files are never public. Hosted storage needs owner approval (OQ-020).
+Only the local driver (`DOCUMENT_STORAGE_DIR`) was implemented in the first M6 delivery. The follow-up added `SupabaseDocumentStorage` (private bucket `project-documents`, REST with the backend-only service key; no public URLs; no client-side signed uploads). Driver selection: local directory, else Supabase, else 503 (fail closed; never ephemeral local storage on Vercel). Effective upload limit = min(snapshot `maxFileSizeMiB`, environment limit); the environment limit defaults to 3 MiB with Supabase (below the Vercel body limit of about 4.5 MB), configurable with `DOCUMENT_MAX_UPLOAD_MIB`; the UI shows it and the API returns 413. Files are never public. The bucket must be created by the owner (README).
 
 ## 7. Diagrams
 
@@ -214,28 +214,40 @@ Browser smoke test (Vite dev server + local API + disposable PostgreSQL, synthet
 
 - Student: opened My project, View; saw snapshot, Progress reports and Final documents panels; submitted a report for period 1 (SUBMITTED); uploaded `thesis.pdf` (Version 1 SUBMITTED).
 - Lecturer: opened Supervised projects, View; "Request revision" without feedback showed a required-feedback error; with feedback the report became REVISION REQUESTED and the review appeared in the history; Download created a PDF blob without an error (the browser download event was not observable in the integrated browser); document approved (Version 1 APPROVED, approver and time shown).
-- Not exercised in the browser (covered by automated tests only): student resubmission and document version 2, University Admin read-only view, disabled-component UI, completed-project restriction.
+Follow-up verification (after owner acceptance), grouped by type:
+
+| Type | What | Result |
+|---|---|---|
+| Automated (local) | `test/document-storage.spec.ts`: Supabase adapter (private-bucket URL, service key header only, no upsert, 404 on delete tolerated, unsafe keys rejected, no key leak in errors), driver selection and fail-closed, environment limit (3 MiB hosted default, override, local none), effective limit = min(snapshot, environment) | 6 pass |
+| Automated (local) | `activities.db-spec` new test: environment limit 1 MiB below snapshot 5 MiB gives 413 and the API reports the effective rule; the snapshot is unchanged afterwards | 14 of 14 pass in the file |
+| Automated (local) | API unit run, oxlint, API build; web projects tests, eslint, build | 176 pass; others pass |
+| Hosted (Development database) | Migration applied; status up to date; diff datasource to schema: no difference; 5 tables with RLS, 3 enums, triggers and constraints present; 0 rows of new data | pass (agent-executed, owner-authorized) |
+| Browser (local, disposable) | Student submitted report v1 and uploaded `thesis-v1.pdf`; lecturer opened the disabled-workflow project (no Progress or Documents panels) and the full project; lecturer downloaded the PDF (blob `application/pdf`, 193 bytes, starts with `%PDF-1.4`; the browser download event itself is not observable in the integrated browser); lecturer requested revisions with feedback on both; student resubmitted the report (Version 2, SUBMITTED, history kept) and uploaded `thesis-v2.pdf` (Version 2 SUBMITTED, Version 1 REVISION REQUESTED kept); UI showed "maximum size 2 MiB (this deployment temporarily limits uploads to 2 MiB; the project allows 5 MiB)" with the local environment limit set to 2 MiB; University Admin saw both versions with only Download and Cancel project (no inputs, no review or upload) and no activity panels for the disabled project | pass |
+| Hosted (Preview) | API Preview with Supabase Storage bucket, hosted upload/download smoke test | NOT done (bucket not created; owner action) |
+| Owner-confirmed | M5 Production verification (earlier); acceptance of M6 results and decisions | confirmed by the owner in the instruction |
+
+Not exercised in the browser (automated tests only): completed-project restriction, cross-tenant denial.
 
 No screenshots were saved to disk during these runs.
 
 ## 9. Known limitations and deferred work
 
 - Project completion, evaluation, notifications: Milestone 7.
-- Hosted storage is not implemented; the Vercel request body limit (about 4.5 MB) conflicts with the 50 MiB provisional maximum (OQ-018, OQ-020). Production remains without auth/database.
-- A wrongly uploaded document cannot be replaced until the lecturer requests a revision.
-- Schedule defaults (UTC+07:00, period anchor) await owner confirmation (OQ-017).
-- Migration not yet applied to Supabase Development.
-- The earlier 509 recorded Milestone 5 tests were not rerun individually; this milestone's 528 count is a fresh full run.
-
+- Hosted storage: the adapter is implemented but the Development bucket and Preview variables are not configured yet; Production storage is not configured. Hosted uploads are limited to 3 MiB (temporary). Larger files need direct signed uploads to private storage (not implemented). The snapshot limit (up to 50 MiB) still applies as an upper bound and existing snapshots are unchanged.
+- A wrongly uploaded document cannot be replaced until the lecturer requests a revision (accepted by the owner).
+- Production remains without auth/database (Option A); the migration is applied to Development only.
+- The earlier 509 recorded Milestone 5 tests were not rerun individually; the 528 count is a full run before the follow-up.
 ## 10. Screenshot checklist (to capture manually; none exist yet)
 
-Preparation: `cd apps/api; npm run build; npm run local:integration`, start the web dev server with `VITE_API_BASE_URL=http://127.0.0.1:3100`. As University Admin A create an ACTIVE term, publish a workflow with PROGRESS_REPORTING (WEEKLY) and FINAL_DOCUMENT_SUBMISSION (PDF, DOCX), then create a project for `student.a@example.test` (and optionally `student.a2`) supervised by `lecturer.a@example.test`. Passwords are in the credentials file printed by the script.
+Preparation (local, synthetic data): from `apps/api` run `npm run build`, then `npm run local:integration` (optionally set `DOCUMENT_MAX_UPLOAD_MIB=2` first to show the limit note); in `apps/web` run `npx vite --host 127.0.0.1 --port 5173` with `VITE_API_BASE_URL=http://127.0.0.1:3100`. Passwords are random per run, in the credentials file printed by the script. As `admin.a@example.test` (University Admin A, `/university/terms` then Projects): create two ACTIVE terms and publish a workflow for each: term FULL with PROGRESS_REPORTING (WEEKLY, due day 5, late allowed) and FINAL_DOCUMENT_SUBMISSION (PDF, DOCX, 5 MiB), term NONE with both components disabled. Create project "Full workflow project" (student `student.a@example.test`, supervisor `lecturer.a@example.test`) in FULL and "Disabled workflow project" (student `student.a3@example.test`, same supervisor) in NONE. Log in by typing credentials (a page reload signs out; navigate with the menu). Use a small valid PDF such as `thesis-v1.pdf`.
 
-| Priority | Filename | Role / route | Steps | Suggested caption |
+| Priority | Filename | Account / route | Preparation and steps | Suggested caption |
 |---|---|---|---|---|
-| 1 | `m6-01-student-progress-report.png` | Student, `/student/projects` | Open View, submit a report | Figure X. Student submitting a weekly progress report from the project workflow snapshot |
-| 2 | `m6-02-lecturer-revision-feedback.png` | Lecturer, `/lecturer/projects` | View, request revision with feedback | Figure X. Lecturer requesting a revision with feedback; review history is preserved |
-| 3 | `m6-03-student-document-upload.png` | Student, `/student/projects` | Upload `thesis.pdf` | Figure X. Final document upload with allowed types and size from the snapshot |
-| 4 | `m6-04-lecturer-document-approval.png` | Lecturer, `/lecturer/projects` | Approve the document | Figure X. Supervisor approving a final document version |
-| 5 | `m6-05-admin-readonly-activities.png` | University Admin, `/university/projects` | View the project | Figure X. University Administrator read-only view of project activities |
-| 6 | `m6-06-disabled-component.png` | Student | Project from a term without the components | Figure X. Disabled workflow components are not offered |
+| 1 | `m6-01-student-progress-report.png` | `student.a`, `/student/projects`, View | Type report text, submit; capture the SUBMITTED period | Figure X. Student submitting a weekly progress report whose period and deadline come from the project workflow snapshot |
+| 2 | `m6-02-lecturer-revision-feedback.png` | `lecturer.a`, `/lecturer/projects`, View | Enter feedback, Request revision on the report and on the document | Figure X. Supervising lecturer requesting revisions; review feedback is kept in the history |
+| 3 | `m6-03-student-resubmission-history.png` | `student.a`, `/student/projects`, View | Resubmit the report and upload `thesis-v2.pdf`; capture Version 1 (revision requested) and Version 2 (submitted) | Figure X. Resubmission preserves earlier report and document versions with review history |
+| 4 | `m6-04-document-limit-note.png` | `student.a`, `/student/projects`, View | Start the API with `DOCUMENT_MAX_UPLOAD_MIB=2`; capture the Final documents header | Figure X. The UI states the effective upload limit (deployment limit below the snapshot limit) |
+| 5 | `m6-05-lecturer-document-approval.png` | `lecturer.a`, `/lecturer/projects`, View | Approve the latest document version; capture APPROVED with approver | Figure X. Supervisor approving a final document version |
+| 6 | `m6-06-admin-readonly-activities.png` | `admin.a`, `/university/projects`, View "Full workflow project" | Capture the panels showing only Download buttons | Figure X. University Administrator read-only view of project activities |
+| 7 | `m6-07-disabled-components.png` | `admin.a` or `lecturer.a`, project list, View "Disabled workflow project" | Capture the snapshot table with both components "No" and no activity panels | Figure X. Components disabled in the project snapshot expose no progress or document functionality |
+| 8 | `m6-08-dev-migration-status.png` (optional) | Terminal, `apps/api` | `npx prisma migrate status` (mask the host) | Figure X. Migration status after applying the Milestone 6 migration to the Development database |

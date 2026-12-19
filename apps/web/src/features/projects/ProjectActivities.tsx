@@ -252,7 +252,11 @@ function DocumentsPanel({ projectId }: { projectId: string }) {
       </Typography>
       {data && (
         <Typography variant="body2" color="text.secondary">
-          Allowed types: {data.rules.allowedFileTypes.join(', ')}; maximum size {data.rules.maxFileSizeMiB} MiB.
+          Allowed types: {data.rules.allowedFileTypes.join(', ')}; maximum size {data.rules.maxFileSizeMiB} MiB
+          {data.rules.maxFileSizeMiB < data.rules.snapshotMaxFileSizeMiB
+            ? ` (this deployment temporarily limits uploads to ${data.rules.maxFileSizeMiB} MiB; the project allows ${data.rules.snapshotMaxFileSizeMiB} MiB)`
+            : ''}
+          .
         </Typography>
       )}
       <Stack spacing={1} sx={{ mt: 1 }}>
