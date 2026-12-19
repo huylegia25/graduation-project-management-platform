@@ -28,6 +28,7 @@ Never commit secrets and never put secrets in `VITE_` variables.
 | `DIRECT_URL` | api | Secret | Migration and seed connection (Supabase session pooler or direct, port 5432). Used only by Prisma CLI and the seed CLI; not needed by the hosted runtime. |
 | `FRONTEND_URL` | api | Config | Comma-separated list of allowed browser origins (bare origins only: no wildcards, credentials, path, query, or fragment) |
 | `DATABASE_SSL_CA` | api | Config (optional) | PEM CA that overrides the embedded Supabase Root 2021 CA for database TLS verification |
+| `DOCUMENT_STORAGE_DIR` | api | Config (optional) | Local directory for private final documents (development only); unset means uploads return 503 |
 | `PORT` | api | Config | Local listening port (default 3000) |
 | `SWAGGER_ENABLED` | api | Config (optional) | `true` enables Swagger locally regardless of `NODE_ENV`; ignored on Vercel |
 | `SEED_EXPECTED_PROJECT_REF` | api | Config (per command) | 20-character Supabase Development project reference required by the seed CLI; pass it in the command environment, do not store it in `.env` |

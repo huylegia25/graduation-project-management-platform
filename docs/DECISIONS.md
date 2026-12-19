@@ -371,3 +371,19 @@ SEED_EXPECTED_PROJECT_REF=<dev-project-ref> npm run db:bootstrap-admin:apply    
 ## D-028: Graduation eligibility (Milestone 5 extension)
 
 - Graduated = has a `project_students` row on a COMPLETED project (derived, no stored flag). Enforced in `assertStudentsEligible` (submit, resubmit, approval, direct creation) and by the DB function `assert_not_graduated`. Accounts stay active; history stays readable; the Student UI shows a notice and disables New registration. The completion workflow is not implemented; tests set COMPLETED through SQL in disposable databases. Migration `20261222120000_group_registration_withdrawal_cancellation` is additive and was applied to Supabase Development on 2026-12-19 with owner approval.
+
+## D-029: Progress report schedule (Milestone 6)
+
+- Derived entirely from the immutable project snapshot (`frequency`, `dueDayOfWeek`, `allowLateSubmission`); no new settings. Defaults (OQ-017): UTC+07:00 calendar, period 1 starts on the snapshot creation date, 7 or 14 day periods, due at end of the due weekday within the period, one report per period, revisions only after REVISION_REQUESTED, late first submission rejected unless allowed (then flagged late), future periods rejected.
+
+## D-030: Activity check order and roles (Milestone 6)
+
+- Order: 404 (no tenant/membership/supervisor visibility) -> 409 COMPONENT_DISABLED (snapshot) -> mutability (CANCELLED/COMPLETED project or CLOSED term: 409, reads still allowed) -> role/membership -> business rules. Students (active members) submit and upload; supervising lecturers review; University Admin reads only; PLATFORM_ADMIN has no access. Reports, versions, reviews and documents are append-only (DB triggers, no deletes).
+
+## D-031: Document storage (Milestone 6)
+
+- Files are streamed through the API (raw `application/octet-stream`, filename in the query) to a storage driver; metadata, sha256 and size live in PostgreSQL, the key is `universityId/projectId/uuid`. Only the local-disk driver (`DOCUMENT_STORAGE_DIR`) exists; unset means fail closed (503). Validation: extension in snapshot `allowedFileTypes`, size within `maxFileSizeMiB`, magic bytes. Downloads are attachments, `nosniff`, `no-store`. Hosted storage requires owner approval (OQ-020).
+
+## D-032: Completion deferred (Milestone 6)
+
+- Project completion, evaluation and notifications stay in Milestone 7 (AGENTS.md roadmap, OQ-019). The graduation restriction (D-028) is untouched and tested via SQL-set COMPLETED projects. Migration `20261223120000_progress_reports_and_final_documents` is additive and not applied to any hosted database.

@@ -1,0 +1,241 @@
+# Milestone 6 Evidence: Workflow Execution (progress reports and final documents)
+
+Status: implemented locally on `feature/milestone-6-workflow-execution`, not pushed. The migration is not applied to any hosted database. Production is unchanged (Option A).
+
+## 1. Implemented requirements and use cases
+
+| ID | Use case | Actor |
+|---|---|---|
+| UC-M6-1 | Submit a progress report for a reporting period | Student (active project member) |
+| UC-M6-2 | Resubmit a report after a revision request | Student |
+| UC-M6-3 | Approve or request revision of a report with feedback | Supervising lecturer |
+| UC-M6-4 | Upload a final document version (PDF, DOC, DOCX) | Student |
+| UC-M6-5 | Review a document (approve or request revision) | Supervising lecturer |
+| UC-M6-6 | Download a document; list reports and documents | Student, supervisor, University Admin (read-only) |
+
+Out of scope and deferred: project completion, evaluation, notifications (Milestone 7 per AGENTS.md and OQ-019). The graduation restriction (D-028) is preserved and tested with a project set to COMPLETED via SQL.
+
+## 2. Business rules and permissions
+
+| Rule | Behavior |
+|---|---|
+| Source of settings | Only the project's immutable workflow snapshot (not the latest published configuration) |
+| PROGRESS_REPORTING settings | `frequency` (WEEKLY/BIWEEKLY), `dueDayOfWeek`, `allowLateSubmission` (no new fields invented) |
+| FINAL_DOCUMENT_SUBMISSION settings | `allowedFileTypes`, `maxFileSizeMiB` |
+| Schedule (OQ-017 defaults) | UTC+07:00; period 1 starts on the snapshot creation date; 7 or 14 day periods; due at end of the due weekday in the period; one report per period; future periods rejected; late first submission rejected unless allowed (then flagged late); revisions are not flagged late |
+| Resubmission | Only after REVISION_REQUESTED; each submission is a new immutable version |
+| Document versions | One logical document per project; new upload only if none exists or the latest is REVISION_REQUESTED |
+| Revision feedback | Required for REQUEST_REVISION |
+| Disabled component | 409 `COMPONENT_DISABLED` on every endpoint of that component |
+| Read-only | CANCELLED and COMPLETED projects and CLOSED terms reject mutations (409); reads remain |
+| Check order | 404 no access -> 409 disabled -> 409 read-only -> role/membership -> business rules |
+
+| Role | List / download | Submit / upload | Review |
+|---|---|---|---|
+| STUDENT (active member, individual or group) | yes | yes | no |
+| LECTURER (supervisor of that project only) | yes | no | yes |
+| UNIVERSITY_ADMIN (same university) | yes | no (403) | no |
+| PLATFORM_ADMIN | no (404) | no | no |
+| Other university / non-member / non-supervisor | no (404) | no | no |
+
+## 3. Workflow snapshot enforcement
+
+Services load `project_workflow_component_snapshots` for the project and read `enabled` and `settings` from them. The term configuration tables are never consulted at execution time. Test "snapshot pinning" publishes a new configuration (different frequency, types and limit) after project creation and verifies that the existing project keeps its original behavior.
+
+## 4. Database design
+
+Migration `20261223120000_progress_reports_and_final_documents` (additive). Append-only and no-delete triggers, RLS enabled, privileges revoked from API roles (same pattern as earlier milestones).
+
+```mermaid
+erDiagram
+  projects ||--o{ progress_reports : has
+  progress_reports ||--|{ progress_report_versions : versions
+  progress_report_versions ||--o| progress_report_reviews : reviewed_by
+  projects ||--o{ project_documents : has
+  project_documents ||--o{ project_document_reviews : reviewed_by
+  users ||--o{ progress_report_versions : submits
+  users ||--o{ progress_report_reviews : reviews
+  users ||--o{ project_documents : uploads
+  users ||--o{ project_document_reviews : reviews
+  progress_reports {
+    uuid id PK
+    uuid project_id FK
+    uuid university_id
+    uuid academic_term_id
+    int period_number "unique with project_id"
+    timestamptz period_start
+    timestamptz period_end
+    timestamptz due_at
+    submission_status status
+    int current_version
+  }
+  progress_report_versions {
+    uuid report_id PK
+    int version_number PK
+    text content
+    uuid submitted_by_id FK
+    bool is_late
+    timestamptz submitted_at
+  }
+  progress_report_reviews {
+    uuid id PK
+    uuid report_id
+    int version_number "unique with report_id"
+    uuid reviewer_id FK
+    review_decision decision
+    text feedback
+  }
+  project_documents {
+    uuid id PK
+    uuid project_id FK
+    int version_number "unique with project_id"
+    text original_filename
+    document_file_type file_type
+    int size_bytes
+    text sha256
+    text storage_key
+    uuid uploaded_by_id FK
+    submission_status status
+  }
+  project_document_reviews {
+    uuid id PK
+    uuid document_id FK
+    uuid reviewer_id FK
+    review_decision decision
+    text feedback
+  }
+```
+
+Enums: `submission_status` (SUBMITTED, REVISION_REQUESTED, APPROVED), `review_decision` (APPROVE, REQUEST_REVISION), `document_file_type` (PDF, DOC, DOCX).
+
+## 5. API summary (`/api/v1/projects/:projectId`)
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/progress-reports` | Periods (last 60 plus any with a report), status, versions, reviews |
+| POST | `/progress-reports` | `{periodNumber, content}` |
+| POST | `/progress-reports/:reportId/review` | `{decision, feedback}` supervisor only |
+| GET | `/documents` | Versions with reviews |
+| POST | `/documents?filename=` | Raw `application/octet-stream` body; other content types get 415 |
+| GET | `/documents/:id/download` | Attachment, `nosniff`, `no-store` |
+| POST | `/documents/:id/review` | `{decision, feedback}` supervisor only |
+
+Error codes added: component disabled, project read-only, period closed / not available, report/document state conflicts, file type/size/content errors, `STORAGE_NOT_CONFIGURED` (503).
+
+## 6. Document storage architecture
+
+```mermaid
+sequenceDiagram
+  participant S as Student UI
+  participant A as NestJS API
+  participant D as PostgreSQL
+  participant F as Storage driver (local disk)
+  S->>A: POST documents?filename (octet-stream)
+  A->>D: load snapshot, membership, state
+  A->>A: extension, size (streamed), magic bytes, sha256
+  A->>F: write universityId/projectId/uuid
+  A->>D: insert version row (transaction)
+  Note over A,F: file removed if the transaction fails
+  A-->>S: 201 version metadata
+  S->>A: GET documents/:id/download
+  A->>D: authorize (member / supervisor / admin)
+  A->>F: read file
+  A-->>S: attachment
+```
+
+Only the local driver exists (`DOCUMENT_STORAGE_DIR`); unset means 503 (fail closed). Files are never public. Hosted storage needs owner approval (OQ-020).
+
+## 7. Diagrams
+
+Report sequence:
+
+```mermaid
+sequenceDiagram
+  actor St as Student
+  actor L as Lecturer
+  participant A as API
+  participant D as DB
+  St->>A: POST progress-reports (period, content)
+  A->>D: read snapshot, compute schedule, insert report + version 1
+  L->>A: POST review (REQUEST_REVISION, feedback)
+  A->>D: insert review, status REVISION_REQUESTED
+  St->>A: POST progress-reports (same period)
+  A->>D: insert version 2, status SUBMITTED
+  L->>A: POST review (APPROVE)
+  A->>D: insert review, status APPROVED
+```
+
+Submission state (reports and documents):
+
+```mermaid
+stateDiagram-v2
+  [*] --> SUBMITTED: submit / upload
+  SUBMITTED --> APPROVED: lecturer approves
+  SUBMITTED --> REVISION_REQUESTED: lecturer requests revision
+  REVISION_REQUESTED --> SUBMITTED: student resubmits (new version)
+  APPROVED --> [*]
+```
+
+Submission activity:
+
+```mermaid
+flowchart TD
+  A[Request] --> B{Project visible to user?}
+  B -- no --> N[404]
+  B -- yes --> C{Component enabled in snapshot?}
+  C -- no --> X[409 COMPONENT_DISABLED]
+  C -- yes --> D{Project and term mutable?}
+  D -- no --> R[409 read-only]
+  D -- yes --> E{Role and membership OK?}
+  E -- no --> F[403/404]
+  E -- yes --> G{Schedule / file rules OK?}
+  G -- no --> H[4xx business error]
+  G -- yes --> I[Persist new version]
+```
+
+## 8. Actual verification results
+
+Consolidated local run (disposable PostgreSQL, run once after the final code change):
+
+| Check | Result |
+|---|---|
+| API oxlint (type-aware) | pass |
+| API unit (`vitest run`) | 16 files, 170 tests pass (includes 4 schedule tests) |
+| API e2e | 2 files, 23 tests pass |
+| API database integration (`npm run test:db`) | 14 files, 205 tests pass (includes 13 new activity tests and replay of 8 migrations) |
+| API build | pass |
+| Web eslint | pass |
+| Web vitest | 6 files, 130 tests pass (includes 2 new) |
+| Web build | pass |
+
+Total 528 tests in this run. New activity tests cover: submit/revise/approve flow; weekly and biweekly schedules with late and closed periods; snapshot pinning; disabled components; group membership; cross-tenant and outsider denial; admin read-only and PLATFORM_ADMIN denial; CANCELLED and COMPLETED read-only; append-only triggers; document upload/download bytes; type, size, magic-byte and content-type validation; storage-unconfigured 503; graduated-student restriction preserved.
+
+Browser smoke test (Vite dev server + local API + disposable PostgreSQL, synthetic accounts, group project with two students and one supervisor, WEEKLY reporting, PDF/DOCX 5 MiB):
+
+- Student: opened My project, View; saw snapshot, Progress reports and Final documents panels; submitted a report for period 1 (SUBMITTED); uploaded `thesis.pdf` (Version 1 SUBMITTED).
+- Lecturer: opened Supervised projects, View; "Request revision" without feedback showed a required-feedback error; with feedback the report became REVISION REQUESTED and the review appeared in the history; Download created a PDF blob without an error (the browser download event was not observable in the integrated browser); document approved (Version 1 APPROVED, approver and time shown).
+- Not exercised in the browser (covered by automated tests only): student resubmission and document version 2, University Admin read-only view, disabled-component UI, completed-project restriction.
+
+No screenshots were saved to disk during these runs.
+
+## 9. Known limitations and deferred work
+
+- Project completion, evaluation, notifications: Milestone 7.
+- Hosted storage is not implemented; the Vercel request body limit (about 4.5 MB) conflicts with the 50 MiB provisional maximum (OQ-018, OQ-020). Production remains without auth/database.
+- A wrongly uploaded document cannot be replaced until the lecturer requests a revision.
+- Schedule defaults (UTC+07:00, period anchor) await owner confirmation (OQ-017).
+- Migration not yet applied to Supabase Development.
+- The earlier 509 recorded Milestone 5 tests were not rerun individually; this milestone's 528 count is a fresh full run.
+
+## 10. Screenshot checklist (to capture manually; none exist yet)
+
+Preparation: `cd apps/api; npm run build; npm run local:integration`, start the web dev server with `VITE_API_BASE_URL=http://127.0.0.1:3100`. As University Admin A create an ACTIVE term, publish a workflow with PROGRESS_REPORTING (WEEKLY) and FINAL_DOCUMENT_SUBMISSION (PDF, DOCX), then create a project for `student.a@example.test` (and optionally `student.a2`) supervised by `lecturer.a@example.test`. Passwords are in the credentials file printed by the script.
+
+| Priority | Filename | Role / route | Steps | Suggested caption |
+|---|---|---|---|---|
+| 1 | `m6-01-student-progress-report.png` | Student, `/student/projects` | Open View, submit a report | Figure X. Student submitting a weekly progress report from the project workflow snapshot |
+| 2 | `m6-02-lecturer-revision-feedback.png` | Lecturer, `/lecturer/projects` | View, request revision with feedback | Figure X. Lecturer requesting a revision with feedback; review history is preserved |
+| 3 | `m6-03-student-document-upload.png` | Student, `/student/projects` | Upload `thesis.pdf` | Figure X. Final document upload with allowed types and size from the snapshot |
+| 4 | `m6-04-lecturer-document-approval.png` | Lecturer, `/lecturer/projects` | Approve the document | Figure X. Supervisor approving a final document version |
+| 5 | `m6-05-admin-readonly-activities.png` | University Admin, `/university/projects` | View the project | Figure X. University Administrator read-only view of project activities |
+| 6 | `m6-06-disabled-component.png` | Student | Project from a term without the components | Figure X. Disabled workflow components are not offered |
