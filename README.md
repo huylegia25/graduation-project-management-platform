@@ -4,6 +4,10 @@ A configurable, workflow-based graduation project management platform for univer
 Project instructions for AI agents live in [AGENTS.md](./AGENTS.md); current progress is in
 [docs/PROJECT_STATUS.md](./docs/PROJECT_STATUS.md).
 
+For an end-to-end walkthrough, API references and the hosted Preview runbook, see the
+[demonstration guide](./docs/reports/DEMO_GUIDE.md). The [Final Report material index](./docs/report-materials/FINAL_REPORT_INDEX.md)
+links the existing diagrams, verification records and screenshot checklists.
+
 ## Repository layout
 
 | Path | Description |
@@ -15,7 +19,7 @@ Project instructions for AI agents live in [AGENTS.md](./AGENTS.md); current pro
 ## Prerequisites
 
 - Node.js 24.x and npm (both apps declare `"engines": {"node": "24.x"}`)
-- A Supabase Development project (PostgreSQL). Docker is **not** required.
+- Use Supabase Development for hosted integration or the disposable PostgreSQL launcher for an isolated local demo. Docker is optional.
 
 ## Environment variables
 
@@ -110,7 +114,7 @@ any unknown environment (D-010, D-011).
 ## Database migrations and seed
 
 Prisma 7 is pinned (`prisma.config.ts` reads `DIRECT_URL`, with strict TLS for non-loopback hosts). The
-schema history is in `apps/api/prisma/migrations` (three migrations; the third creates the authentication tables). Migrations and seeds are **never run
+schema history is in `apps/api/prisma/migrations`. Migrations and seeds are **never run
 automatically** (not by the build, a deployment, or the application) and require explicit owner approval.
 
 ```bash
