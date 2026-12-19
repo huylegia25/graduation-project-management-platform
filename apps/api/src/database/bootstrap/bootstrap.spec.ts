@@ -15,19 +15,23 @@ const PASSWORD = 'violet-lantern-orbit-42';
 
 function fakeStore(existing = 0) {
   const created: unknown[] = [];
+  const locks = { count: 0 };
   const tx: BootstrapTransaction = {
-    acquireLock: vi.fn(() => Promise.resolve()),
-    countPlatformAdmins: vi.fn(() => Promise.resolve(existing)),
-    createPlatformAdmin: vi.fn((admin) => {
+    acquireLock: () => {
+      locks.count += 1;
+      return Promise.resolve();
+    },
+    countPlatformAdmins: () => Promise.resolve(existing),
+    createPlatformAdmin: (admin) => {
       created.push(admin);
       return Promise.resolve('11111111-1111-4111-8111-111111111111');
-    }),
+    },
   };
   const store: BootstrapStore = {
     countPlatformAdmins: vi.fn(() => Promise.resolve(existing)),
     transaction: (work) => work(tx),
   };
-  return { store, tx, created };
+  return { store, created, locks };
 }
 
 function io(answers: string[], secrets: string[]): PromptIo {
@@ -75,7 +79,7 @@ describe('bootstrap identity validation', () => {
 
 describe('bootstrap flow', () => {
   it('dry run writes nothing and never asks for a password', async () => {
-    const { store, tx } = fakeStore();
+    const { store, created } = fakeStore();
     const secret = vi.fn();
     const lines: string[] = [];
     const outcome = await runBootstrapFlow(
@@ -88,12 +92,12 @@ describe('bootstrap flow', () => {
     );
     expect(outcome.action).toBe('would-create');
     expect(secret).not.toHaveBeenCalled();
-    expect(tx.createPlatformAdmin).not.toHaveBeenCalled();
+    expect(created).toHaveLength(0);
     expect(hasher.hash).not.toHaveBeenCalled();
   });
 
   it('refuses apply without the confirmation phrase', async () => {
-    const { store, tx } = fakeStore();
+    const { store, created } = fakeStore();
     await expect(
       runBootstrapFlow(
         deps(
@@ -103,11 +107,11 @@ describe('bootstrap flow', () => {
         'apply',
       ),
     ).rejects.toMatchObject({ code: 'NOT_CONFIRMED' });
-    expect(tx.createPlatformAdmin).not.toHaveBeenCalled();
+    expect(created).toHaveLength(0);
   });
 
   it('rejects mismatching passwords and policy violations', async () => {
-    const { store, tx } = fakeStore();
+    const { store, created } = fakeStore();
     const answers = () => ['root@example.com', 'Root', CONFIRMATION_PHRASE];
     await expect(
       runBootstrapFlow(
@@ -130,7 +134,7 @@ describe('bootstrap flow', () => {
         'apply',
       ),
     ).rejects.toMatchObject({ code: 'PASSWORD_POLICY' });
-    expect(tx.createPlatformAdmin).not.toHaveBeenCalled();
+    expect(created).toHaveLength(0);
   });
 
   it('rejects a raw password beyond the login input limit', async () => {
@@ -148,7 +152,7 @@ describe('bootstrap flow', () => {
   });
 
   it('creates under the lock and reports no secrets', async () => {
-    const { store, tx, created } = fakeStore();
+    const { store, created, locks } = fakeStore();
     const lines: string[] = [];
     const outcome = await runBootstrapFlow(
       deps(
@@ -162,7 +166,7 @@ describe('bootstrap flow', () => {
       'apply',
     );
     expect(outcome.action).toBe('created');
-    expect(tx.acquireLock).toHaveBeenCalledOnce();
+    expect(locks.count).toBe(1);
     expect(created).toEqual([
       {
         email: 'root@example.com',
@@ -177,7 +181,7 @@ describe('bootstrap flow', () => {
   });
 
   it('refuses when a Platform Administrator exists', async () => {
-    const { store, tx } = fakeStore(1);
+    const { store, created } = fakeStore(1);
     await expect(
       runBootstrapFlow(
         deps(
@@ -190,7 +194,7 @@ describe('bootstrap flow', () => {
         'apply',
       ),
     ).rejects.toMatchObject({ code: 'ADMIN_EXISTS' });
-    expect(tx.createPlatformAdmin).not.toHaveBeenCalled();
+    expect(created).toHaveLength(0);
   });
 });
 

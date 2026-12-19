@@ -4,13 +4,16 @@ import { BootstrapError, type PromptIo } from './bootstrap-platform-admin.js';
 
 /**
  * Terminal prompts. Secrets are read through a muted output stream so they are
- * never echoed, and a non-interactive stdin is refused for them.
+ * never echoed, and a non-interactive stdin is refused for them. Closing the
+ * input (Ctrl+C, Ctrl+D, end of input) rejects the pending question instead of
+ * leaving it unresolved; readline restores the terminal mode on close.
  */
 export function createTerminalPrompt(
   input: NodeJS.ReadStream = process.stdin,
   output: NodeJS.WriteStream = process.stdout,
 ): PromptIo {
   let muted = false;
+  let abort: ((error: BootstrapError) => void) | null = null;
   const sink = new Writable({
     write(chunk, encoding, callback) {
       if (!muted) {
@@ -19,20 +22,39 @@ export function createTerminalPrompt(
       callback();
     },
   });
-  const rl = createInterface({ input, output: sink, terminal: true });
+  const rl = createInterface({
+    input,
+    output: sink,
+    terminal: Boolean(input.isTTY),
+  });
+  let closed = false;
+  rl.on('close', () => {
+    closed = true;
+    muted = false;
+    abort?.(new BootstrapError('ABORTED', 'Input was cancelled.'));
+  });
 
   const read = (question: string, secret: boolean) =>
-    new Promise<string>((resolve) => {
+    new Promise<string>((resolve, reject) => {
       if (secret && !input.isTTY) {
-        throw new BootstrapError(
-          'NON_INTERACTIVE',
-          'A password can only be entered in an interactive terminal.',
+        reject(
+          new BootstrapError(
+            'NON_INTERACTIVE',
+            'A password can only be entered in an interactive terminal.',
+          ),
         );
+        return;
+      }
+      if (closed) {
+        reject(new BootstrapError('ABORTED', 'Input was cancelled.'));
+        return;
       }
       output.write(question);
       muted = secret;
+      abort = reject;
       rl.question('', (answer) => {
         muted = false;
+        abort = null;
         if (secret) {
           output.write('\n');
         }

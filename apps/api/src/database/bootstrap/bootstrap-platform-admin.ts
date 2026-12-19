@@ -12,6 +12,7 @@ export type BootstrapErrorCode =
   | 'PASSWORD_MISMATCH'
   | 'NOT_CONFIRMED'
   | 'NON_INTERACTIVE'
+  | 'ABORTED'
   | 'ADMIN_EXISTS'
   | 'EMAIL_TAKEN';
 
