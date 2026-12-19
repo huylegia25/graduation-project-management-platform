@@ -41,6 +41,15 @@ export function AppShell() {
     ? []
     : [
         { label: 'Home', to: ROLE_HOME[user.role] },
+        ...(user.role === 'PLATFORM_ADMIN'
+          ? [{ label: 'Universities', to: ROUTES.platformUniversities }]
+          : []),
+        ...(user.role === 'UNIVERSITY_ADMIN'
+          ? [
+              { label: 'Lecturers & students', to: ROUTES.universityUsers },
+              { label: 'Academic terms', to: ROUTES.universityTerms },
+            ]
+          : []),
         { label: 'Platform status', to: ROUTES.status },
         { label: 'Change password', to: ROUTES.changePassword },
       ]

@@ -14,7 +14,7 @@ const REQUEST_TIMEOUT_MS = 10_000
 const AUTH_PREFIX = '/api/v1/auth'
 
 export interface RequestOptions {
-  method: 'GET' | 'POST'
+  method: 'GET' | 'POST' | 'PATCH'
   /** Access token sent as a Bearer credential. */
   accessToken?: string
   body?: unknown

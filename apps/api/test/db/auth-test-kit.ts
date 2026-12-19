@@ -7,12 +7,13 @@ import {
   MIGRATION_1,
   MIGRATION_2,
   MIGRATION_3,
+  MIGRATION_4,
   replayMigrations,
   type TestDatabase,
 } from './harness.js';
 
 /**
- * Disposable database with all three migrations replayed. Its default session
+ * Disposable database with all migrations replayed. Its default session
  * time zone is deliberately far from UTC (+14): auth SQL must not depend on it
  * (Supabase runs in UTC, developer machines often do not).
  */
@@ -26,7 +27,7 @@ export async function createAuthDatabase(): Promise<TestDatabase> {
   } finally {
     await admin.end();
   }
-  await replayMigrations(db, [MIGRATION_1, MIGRATION_2, MIGRATION_3]);
+  await replayMigrations(db, [MIGRATION_1, MIGRATION_2, MIGRATION_3, MIGRATION_4]);
   return db;
 }
 

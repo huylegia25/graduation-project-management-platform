@@ -1,6 +1,6 @@
 // Milestone 1 / S3: Prisma infrastructure plus the workflow component catalog table.
 // Milestone 2 / S2-A: authentication tables (universities, users, session families, refresh tokens).
-// Other models are added in later milestones.
+// Milestone 3: academic terms. Other models are added in later milestones.
 // The connection URL is not part of the schema; prisma.config.ts supplies it
 // to the CLI and the runtime passes a driver adapter to PrismaClient.
 
@@ -64,6 +64,7 @@ model University {
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   users User[]
+  terms AcademicTerm[]
 
   @@unique([code], map: "universities_code_key")
   @@map("universities")
@@ -141,4 +142,39 @@ model AuthRefreshToken {
   @@index([familyId], map: "auth_refresh_tokens_family_id_idx")
   @@index([expiresAt], map: "auth_refresh_tokens_expires_at_idx")
   @@map("auth_refresh_tokens")
+}
+
+// ---------------------------------------------------------------------------
+// Milestone 3: academic administration.
+//
+// Terms belong to exactly one university (immutable, trigger-enforced). `code` is
+// stored normalized (lower case, trimmed; CHECK-enforced) and is unique per
+// university. CHECK constraints, the trigger, row level security and privilege
+// restrictions live only in the migration SQL.
+// ---------------------------------------------------------------------------
+
+enum TermStatus {
+  PLANNED
+  ACTIVE
+  CLOSED
+
+  @@map("term_status")
+}
+
+model AcademicTerm {
+  id           String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  universityId String     @map("university_id") @db.Uuid
+  code         String     @db.VarChar(64)
+  name         String     @db.VarChar(255)
+  startDate    DateTime   @map("start_date") @db.Date
+  endDate      DateTime   @map("end_date") @db.Date
+  status       TermStatus @default(PLANNED)
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  university University @relation(fields: [universityId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([universityId, code], map: "academic_terms_university_id_code_key")
+  @@index([universityId, status], map: "academic_terms_university_id_status_idx")
+  @@map("academic_terms")
 }

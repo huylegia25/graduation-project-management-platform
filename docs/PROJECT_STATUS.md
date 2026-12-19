@@ -729,3 +729,7 @@ See [OPEN_QUESTIONS.md](./OPEN_QUESTIONS.md).
 - Housekeeping: `apps/api/vercel.json` (added in `9321f46`, rejected by Vercel) was removed in `eb201a9`. The
   temporary `.vercel/`, `.env.local` and `apps/api/.gitignore` created by Vercel CLI troubleshooting were
   untracked and have been deleted; no tracked configuration was removed and nothing generated was committed.
+
+## Milestone 3 (university and academic administration): IMPLEMENTED locally, NOT pushed
+
+Migration `20261219120000_create_academic_terms` verified on disposable PostgreSQL only; NOT applied to Supabase Development or Production. Features: university and University Admin management (Platform Admin), lecturer/student and academic term management (University Admin), web pages under `apps/web/src/features/admin`. Evidence, diagrams, test results and limitations: [reports/MILESTONE_3_EVIDENCE.md](./reports/MILESTONE_3_EVIDENCE.md). Decision: D-021. Pending: owner review, hosted Development migration, Preview verification, merge.

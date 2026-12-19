@@ -3,6 +3,9 @@ import { ChangePasswordPage } from '../features/auth/ChangePasswordPage'
 import { LoginPage } from '../features/auth/LoginPage'
 import { ROLE_HOME, ROUTES } from '../features/auth/roles'
 import { PlatformStatusPage } from '../features/platform-status/PlatformStatusPage'
+import { UniversitiesPage } from '../features/admin/UniversitiesPage'
+import { UsersPage } from '../features/admin/UsersPage'
+import { TermsPage } from '../features/admin/TermsPage'
 import { AppShell } from './AppShell'
 import { ForbiddenPage, NotFoundPage, RoleLandingPage } from './pages'
 import { HomeRedirect, RequireActiveAccount, RequireAuth, RequireRole } from './routeGuards'
@@ -22,6 +25,15 @@ export function AppRoutes() {
             {(Object.keys(ROLE_HOME) as (keyof typeof ROLE_HOME)[]).map((role) => (
               <Route key={role} element={<RequireRole role={role} />}>
                 <Route path={`${ROLE_HOME[role]}/*`} element={<RoleLandingPage />} />
+                {role === 'PLATFORM_ADMIN' && (
+                  <Route path={ROUTES.platformUniversities} element={<UniversitiesPage />} />
+                )}
+                {role === 'UNIVERSITY_ADMIN' && (
+                  <>
+                    <Route path={ROUTES.universityUsers} element={<UsersPage />} />
+                    <Route path={ROUTES.universityTerms} element={<TermsPage />} />
+                  </>
+                )}
               </Route>
             ))}
           </Route>

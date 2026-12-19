@@ -4,6 +4,7 @@ import {
   MIGRATION_1,
   MIGRATION_2,
   MIGRATION_3,
+  MIGRATION_4,
   migrationDirectories,
   migrationSql,
   replayMigrations,
@@ -78,11 +79,12 @@ async function canAs(
 }
 
 describe('migration files', () => {
-  it('are exactly the three approved migrations, in order', () => {
+  it('are exactly the four approved migrations, in order', () => {
     expect(migrationDirectories()).toEqual([
       MIGRATION_1,
       MIGRATION_2,
       MIGRATION_3,
+      MIGRATION_4,
     ]);
     expect(migrationSql(MIGRATION_1)).toContain('ENABLE ROW LEVEL SECURITY');
   });
@@ -360,6 +362,7 @@ describe('prisma migrate deploy on a fresh isolated database', () => {
       expect(deploy.output).toContain(MIGRATION_1);
       expect(deploy.output).toContain(MIGRATION_2);
       expect(deploy.output).toContain(MIGRATION_3);
+      expect(deploy.output).toContain(MIGRATION_4);
 
       const status = runPrisma(db, ['migrate', 'status']);
       expect(status.status, status.output).toBe(0);
@@ -379,6 +382,7 @@ describe('prisma migrate deploy on a fresh isolated database', () => {
           MIGRATION_1,
           MIGRATION_2,
           MIGRATION_3,
+          MIGRATION_4,
         ]);
         expect(rows.every((r) => r.finished_at && !r.rolled_back_at)).toBe(
           true,

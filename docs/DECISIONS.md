@@ -318,3 +318,11 @@ SEED_EXPECTED_PROJECT_REF=<dev-project-ref> npm run db:bootstrap-admin:apply    
 - A successful password change clears the session and returns to login; a 401 on change-password is never replayed and offers "Sign in again".
 - Dependencies (owner-approved): `@mui/material`, `@mui/icons-material`, `@emotion/react`, `@emotion/styled`, `react-router`, `react-hook-form`, `zod`, `@hookform/resolvers`; dev: `@testing-library/react`, `@testing-library/dom`, `@testing-library/user-event`, `jsdom`. `@testing-library/jest-dom` omitted (peer `vitest >=5`); tests use standard `expect`. UI specs opt into jsdom per file with a docblock, leaving the Node-environment S6-A tests unchanged.
 - Limitation: deep-link refresh on Vercel needs an SPA rewrite (S6-C).
+
+## D-021: Account provisioning and academic terms (Milestone 3)
+
+- Status: implemented locally; hosted migration pending owner approval.
+- Provisioning: the administrator types a temporary initial password, checked with the approved password policy. The account is created with `must_change_password = true`. A reset sets a new temporary password, forces a change and ends all sessions. No e-mail delivery exists yet.
+- Boundary: PLATFORM_ADMIN manages universities and University Admin accounts only; it has no access to lecturer, student or term data (`/admin/*` is UNIVERSITY_ADMIN only). UNIVERSITY_ADMIN scope comes from the authenticated principal, and out-of-scope records return 404.
+- Deactivation raises `session_version` and revokes open session families; accounts and history are never deleted.
+- Academic terms: table `academic_terms` (unique code per university, `end_date > start_date`, immutable id/university/created_at). Status values PLANNED/ACTIVE/CLOSED are provisional. Term code is immutable after creation.
