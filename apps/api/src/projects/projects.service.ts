@@ -93,9 +93,7 @@ const toView = (row: Row, actor: Actor): ProjectView => ({
         }
       : null,
   canCancel:
-    actor.role === 'UNIVERSITY_ADMIN' &&
-    !isTerminalProject(row.status) &&
-    row.term.status !== 'CLOSED',
+    actor.role === 'UNIVERSITY_ADMIN' && !isTerminalProject(row.status),
   createdAt: row.createdAt,
 });
 
@@ -248,7 +246,7 @@ export class ProjectsService {
       if (isTerminalProject(project.status)) {
         throw new CodedConflictException(ERROR_CODES.PROJECT_NOT_CANCELLABLE);
       }
-      await assertTermOpen(tx, tenant, project.academicTermId);
+      // Administrative cleanup exception: cancellation is allowed in a CLOSED term.
       await tx.project.update({
         where: { id },
         data: {

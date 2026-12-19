@@ -1,6 +1,6 @@
 # Milestone 5 Evidence: Topic Registration, Projects and Workflow Snapshots
 
-Branch `feature/milestone-5-registration-projects` (from `main` at `51f4550`). Local only; the migration was applied to disposable PostgreSQL only. Decisions: D-023, D-024, D-025 in [../DECISIONS.md](../DECISIONS.md).
+Branch `feature/milestone-5-registration-projects` (from `main` at `51f4550`), draft PR #10. Migrations 6 and 7 are applied to Supabase Development only. Decisions: D-023 to D-028 in [../DECISIONS.md](../DECISIONS.md).
 
 ## 1. Implemented functional requirements
 
@@ -229,7 +229,7 @@ Preparation: `cd apps\api; npm run build; npm run local:integration` (credential
 
 ## 12. Extension: group registration, withdrawal, cancellation and graduation eligibility
 
-Owner-approved extension of Milestone 5 (2026-12-19), local commit on the same branch. Decisions: D-026 to D-029. Migration `20261222120000_group_registration_withdrawal_cancellation` (7th, additive; migration 6 is untouched). **Verified on disposable PostgreSQL only; not applied to Supabase Development.** This supersedes the earlier "one student per project" rule (D-023, D-025, OQ-011): a project now has 1 to 5 students and a student has at most one active registration or project per term.
+Owner-approved extension of Milestone 5 (2026-12-19), local commit on the same branch. Decisions: D-026 to D-028. Migration `20261222120000_group_registration_withdrawal_cancellation` (7th, additive; migration 6 is untouched). **Verified on disposable PostgreSQL, then applied to Supabase Development only (section 12.10).** This supersedes the earlier "one student per project" rule (D-023, D-025, OQ-011): a project now has 1 to 5 students and a student has at most one active registration or project per term.
 
 ### 12.1 Group registration rules
 
@@ -275,7 +275,7 @@ stateDiagram-v2
 | Cancel an approved, non-terminal project (reason required) | no | no | no | yes |
 | Cancel COMPLETED or CANCELLED project | no | no | no | no (409 `PROJECT_NOT_CANCELLABLE`) |
 
-Students request cancellation through the external administrative process; there is no online request. Withdrawal and cancellation are also blocked in CLOSED terms (D-027). A foreign university always gets 404.
+Students request cancellation through the external administrative process; there is no online request. CLOSED terms still block new registrations, direct creation, resubmission, member responses and approval, but withdrawal and cancellation are allowed there as administrative cleanup exceptions (D-027); the term is not reopened and no new registration can be made in it. A foreign university always gets 404.
 
 ### 12.4 Graduation eligibility
 
@@ -359,13 +359,42 @@ UI: group member picker, member status chips, confirm/decline alert, Withdraw wi
 | --- | --- |
 | API unit | 166 passed |
 | API e2e | 23 passed |
-| Database integration (`npm run test:db`, 13 files) | 191 passed (179 + 12 new in `projects-group.db-spec.ts`; `migrations.db-spec.ts` replays seven migrations and checks drift) |
-| Web vitest | 128 passed |
+| Database integration (`npm run test:db`, 13 files) | 192 passed (179 + 12 + 1 CLOSED-term cleanup test in `projects-group.db-spec.ts`; `migrations.db-spec.ts` replays seven migrations and checks drift). The full run (191) was executed before the CLOSED-term change; after it only `projects-group.db-spec.ts` and `projects.db-spec.ts` were re-run (27 passed, newly executed) |
+| Web vitest | 128 passed (not re-run after the backend-only CLOSED-term change; web `npm run build`, newly executed, succeeded) |
 | oxlint (type-aware), API build, `prisma validate`, web `tsc -b` and eslint, prettier on touched API files | pass |
 
 New tests cover individual and group registration, member confirmation, group approval with one shared snapshot, cross-tenant and duplicate member rejection, student-only withdrawal, withdraw versus approve race, admin-only cancellation (and terminal/idempotency), re-registration after withdrawal and cancellation, graduation restrictions (individual, group, direct creation, approval recheck), read-only history, and v1 pinning with an unchanged snapshot after v2.
 
-Browser smoke test (disposable PostgreSQL, synthetic accounts): the representative created a group registration with a second student (member chips "confirmed" and "pending"); the withdraw confirm dialog appeared (dismissed); the lecturer saw the approval blocked until the member confirmed; the member confirmed (no Withdraw button for the member); the lecturer approved and the project had both students and a v1 snapshot; the admin created a direct group project (two students) in a term with Topic Registration disabled; the admin cancelled the group project (empty reason refused, then confirmed): CANCELLED alert with admin, time and reason, no Cancel button; after SQL set a project to COMPLETED the member student saw "Graduation completed" and a disabled New registration button. Fix found: the Autocompletes now use `disableCloseOnSelect`. The withdraw confirmation and re-registration after cancellation are verified by database integration tests (the withdraw dialog was only opened and dismissed in the browser).
+Browser smoke test (disposable PostgreSQL, synthetic accounts): the representative created a group registration with a second student (member chips "confirmed" and "pending"); the withdraw confirm dialog appeared (dismissed); the lecturer saw the approval blocked until the member confirmed; the member confirmed (no Withdraw button for the member); the lecturer approved and the project had both students and a v1 snapshot; the admin created a direct group project (two students) in a term with Topic Registration disabled; the admin cancelled the group project (empty reason refused, then confirmed): CANCELLED alert with admin, time and reason, no Cancel button; after SQL set a project to COMPLETED the member student saw "Graduation completed" and a disabled New registration button. Fix found: the Autocompletes now use `disableCloseOnSelect`. The withdraw confirmation and re-registration after cancellation are verified by database integration tests (the withdraw dialog was only opened and dismissed in that first run).
+
+Follow-up browser run (after the CLOSED-term change, disposable PostgreSQL): student.a submitted a registration in an open term, opened Withdraw, confirmed "Withdraw this registration?": "Registration withdrawn.", status Withdrawn with a Withdrawn history event; the same student then registered again in the same term (new Pending row next to the Withdrawn one). In a second term whose status was set to CLOSED, student.a3 withdrew an existing Pending registration through the UI. Cancellation in a CLOSED term and all other CLOSED-term blocks are covered by the new database test.
+
+### 12.10 Supabase Development migration (actual)
+
+Target project `bmyr...dsbp` (DIRECT_URL session pooler 5432 and DATABASE_URL transaction pooler 6543, same project); migrations 1 to 6 unchanged (only two migration files were added since `51f4550`); `migrate status` before: 7 found, exactly `20261222120000_group_registration_withdrawal_cancellation` pending; `migrate deploy` exit 0; after: up to date; `migrate diff` datasource to schema: no difference; objects: `registration_members` (RLS on), `project_students.is_active`, 3 cancellation columns, WITHDRAWN in both enums, 4 new triggers, 2 partial unique indexes, old unique index removed, every public table has RLS; row counts unchanged (0 projects, registrations, project_students and terms; 1 user). Production untouched.
+
+### 12.11 Consolidated owner smoke test and screenshot checklist (complete Milestone 5)
+
+Preparation (Windows): `cd apps\api; npm run build; npm run local:integration` (prints synthetic credentials path; disposable database, deleted on stop; accounts `admin.a`, `lecturer.a`, `student.a`, `student.a2`, `student.a3`, `student.b`, `admin.b` at `@example.test`). In another shell: `cd apps\web; $env:VITE_API_BASE_URL='http://127.0.0.1:3100'; npm run dev -- --host 127.0.0.1 --port 5173 --strictPort`. Tokens are in memory, so reloading logs out: sign in at `/login` and use the navigation menu. As `admin.a` create a term at `/university/terms`, set it ACTIVE and publish workflow v1 at `/university/terms/:termId/workflow` (Topic Registration on, lecturer approval and preference required; Progress Reporting BIWEEKLY). Create a second term with Topic Registration disabled for direct creation. The hosted Preview and Production have no database or accounts, so these checks are local only.
+
+| Priority | Filename | Route | Role | Steps and what it proves |
+| --- | --- | --- | --- | --- |
+| 1 | `m5f-01-group-registration.png` | `/student/registrations` | student.a | New registration, add student.a2 as member; list shows Pending, Workflow v1 |
+| 2 | `m5f-02-member-confirm.png` | `/student/registrations` | student.a2 | Member sees the confirm or decline alert; chips "confirmed" and "pending" |
+| 3 | `m5f-03-approval-blocked.png` | `/lecturer/registrations` | lecturer.a | Approve before confirmation: blocked message |
+| 4 | `m5f-04-workflow-v2-published.png` | `/university/terms/:termId/workflow` | admin.a | After step 1, publish v2 (Progress Reporting WEEKLY): v1 becomes superseded |
+| 5 | `m5f-05-lecturer-review-pinned-v1.png` | `/lecturer/registrations` | lecturer.a | After the member confirms: review dialog shows "Workflow v1 (superseded, still applies)"; approve |
+| 6 | `m5f-06-group-project-snapshot-v1.png` | `/university/projects` | admin.a | View the project: two students, snapshot "from configuration v1", BIWEEKLY (key evidence of version pinning and immutability) |
+| 7 | `m5f-07-student-project.png` | `/student/projects` | student.a2 | Member sees the same project and snapshot |
+| 8 | `m5f-08-withdraw-dialog.png` | `/student/registrations` | student.a3 | Create a registration, View, Withdraw: confirm dialog, then Withdrawn status and history |
+| 9 | `m5f-09-re-registration.png` | `/student/registrations` | student.a3 | Register again: Pending row beside the Withdrawn row |
+| 10 | `m5f-10-cancel-project.png` | `/university/projects` | admin.a | View project, Cancel project with a reason (empty reason refused), CANCELLED alert, no Cancel button |
+| 11 | `m5f-11-graduated-notice.png` | `/student/registrations` | student of a COMPLETED project | Needs a project set to COMPLETED by SQL on the disposable database (no completion workflow yet): "Graduation completed" notice, New registration disabled |
+| 12 | `m5f-12-direct-group-creation.png` | `/university/projects` | admin.a | New project with two students in the term without Topic Registration |
+| 13 | `m5f-13-direct-creation-blocked.png` | `/university/projects` | admin.a | New project in a term with Topic Registration enabled: blocked message |
+| 14 | `m5f-14-revision-history.png` | `/student/registrations` | student.a, lecturer.a | Request revision with a comment, resubmit: history |
+| 15 | `m5f-15-closed-term-cleanup.png` | `/student/registrations` | student.a3 | In a term set CLOSED (via `/university/terms`), withdraw still works while New registration there is refused |
+| 16 | `m5f-16-swagger.png` | `/api/docs` on the local API (if enabled) | any | Registrations and Projects endpoints |
 
 ### 12.9 Extension screenshot checklist (after preparation in section 10; extra students `student.a2`, `student.a3` exist in the launcher)
 
@@ -383,11 +412,11 @@ Browser smoke test (disposable PostgreSQL, synthetic accounts): the representati
 ## 11. Known limitations
 
 - Group size is capped at 5 (technical, D-026); members cannot be changed after submission; a declined member means withdraw and resubmit. No notifications, so members find the confirmation on their Registrations page.
-- Withdrawal and cancellation are blocked in CLOSED terms (D-027); cancellation requests are external; no project editing.
-- Graduation is derived from COMPLETED projects; the completion workflow is a later milestone (D-028). The extension migration is pending owner approval for Supabase Development.
+- Withdrawal and cancellation remain possible in CLOSED terms as administrative cleanup only (D-027); cancellation requests are external; no project editing; member replacement is deferred.
+- Graduation is derived from COMPLETED projects; the completion workflow is a later milestone (D-028). Migrations 1 to 7 are applied to Supabase Development; Production remains Option A.
 - Direct creation is strictly limited to terms where TOPIC_REGISTRATION is disabled or absent (D-025); owner-accepted.
 - Reviewer fallback to University Admin and the lecturer-approval semantics are provisional (D-024, OQ-016); owner-accepted.
 - Reviewer assignment is by the student's preferred lecturer only; there is no allocation or queue policy.
 - No notifications or audit log yet (Milestones 6 and 7); `registration_request_events` is the only history.
 - Lists use a status filter and pagination only; no search.
-- Hosted migration is pending owner approval; Production remains Option A (no database).
+- Hosted migrations 6 and 7 are applied to Supabase Development only; Production remains Option A (no database).

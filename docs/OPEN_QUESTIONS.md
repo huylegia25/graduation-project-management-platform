@@ -43,7 +43,7 @@ Unresolved decisions. Do not implement irreversible choices for these without ap
 ## Business rules (from AGENTS.md, still open)
 
 - **OQ-010** (RESOLVED by OQ-M4-2): a pending registration keeps the version pinned at submission.
-- **OQ-011** (RESOLVED by the owner-approved extension, D-026 to D-028): individual and group projects (1 to 5 students, member confirmation), registration withdrawal, admin-only cancellation, and graduation restriction. Still to confirm: the group cap of 5, blocking withdrawal and cancellation in CLOSED terms, and whether a declined member should allow the representative to replace members instead of resubmitting.
+- **OQ-011** (RESOLVED by the owner-approved extension, D-026 to D-028): individual and group projects (1 to 5 students as the current application limit, member confirmation; a declined member means withdraw and register again), registration withdrawal, admin-only cancellation, graduation restriction, and CLOSED-term cleanup exceptions for withdrawal and cancellation. Deferred: replacing a member inside an existing registration.
 - **OQ-012** Provisional policy: UNIVERSITY_ADMIN records official evaluation results.
 - **OQ-013** Provisional policy: who must confirm completion and which conditions are required.
 - **OQ-016** (RESOLVED by owner 2026-12-19, see D-024): the preferred lecturer reviews only when the pinned `lecturerApprovalRequired` is true; University Admin may always review inside their university (and must name the supervisor when no preferred lecturer exists). `requireLecturerPreference=false` makes the preference optional.

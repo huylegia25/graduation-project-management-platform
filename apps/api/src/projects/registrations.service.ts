@@ -170,8 +170,7 @@ function toView(row: Row, actor: Actor): RegistrationView {
     canWithdraw:
       actor.role === 'STUDENT' &&
       row.studentId === actor.userId &&
-      isOpen(row.status) &&
-      openTerm,
+      isOpen(row.status),
     canRespond:
       actor.role === 'STUDENT' &&
       mine?.status === 'PENDING' &&
@@ -626,7 +625,7 @@ export class RegistrationsService {
             ERROR_CODES.REGISTRATION_NOT_WITHDRAWABLE,
           );
         }
-        await assertTermOpen(tx, tenant, row.academicTermId);
+        // Administrative cleanup exception: withdrawal is allowed in a CLOSED term.
         await tx.registrationRequest.update({
           where: { id },
           data: {

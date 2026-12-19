@@ -483,6 +483,58 @@ describe('Milestone 5 extension: groups, withdrawal, cancellation, graduation (d
     });
   });
 
+  describe('CLOSED term cleanup exceptions', () => {
+    it('allows only withdrawal and cancellation, nothing else', async () => {
+      const { term } = await termWithTopic();
+      const [s1, s2, s3] = [await student(), await student(), await student()];
+      const projectId = await approvedGroup(term, [], s1);
+      const pending = await register(s2.token, term);
+      const toApprove = await register(s3.token, term);
+      expect(pending.status).toBe(201);
+      await sql.query(
+        `UPDATE academic_terms SET status = 'CLOSED', updated_at = now() WHERE id = $1`,
+        [term],
+      );
+
+      const approve = await review(lecturerA.token, toApprove.body.id);
+      expect(approve.body.code).toBe('TERM_CLOSED');
+      expect((await register((await student()).token, term)).body.code).toBe(
+        'TERM_CLOSED',
+      );
+      expect(
+        (
+          await call('post', '/projects', adminA.token, {
+            termId: term,
+            title: 'P',
+            studentIds: [s2.id],
+            supervisorIds: [lecturerA.id],
+          })
+        ).body.code,
+      ).toBe('TERM_CLOSED');
+
+      expect((await withdraw(lecturerA.token, pending.body.id)).status).toBe(
+        403,
+      );
+      expect((await withdraw(adminA.token, pending.body.id)).status).toBe(403);
+      const w = await withdraw(s2.token, pending.body.id);
+      expect(w.status).toBe(200);
+      expect(w.body.status).toBe('WITHDRAWN');
+      expect((await withdraw(s2.token, pending.body.id)).status).toBe(409);
+
+      expect((await cancel(s1.token, projectId)).status).toBe(403);
+      expect((await cancel(adminB.token, projectId)).status).toBe(404);
+      const c = await cancel(adminA.token, projectId);
+      expect(c.status).toBe(200);
+      expect(c.body.status).toBe('CANCELLED');
+      expect((await cancel(adminA.token, projectId)).body.code).toBe(
+        'PROJECT_NOT_CANCELLABLE',
+      );
+
+      // The term stays closed: no re-registration there.
+      expect((await register(s2.token, term)).body.code).toBe('TERM_CLOSED');
+    });
+  });
+
   describe('graduation eligibility', () => {
     it('blocks completed students from registration, groups and direct creation in any term', async () => {
       const { term } = await termWithTopic();
