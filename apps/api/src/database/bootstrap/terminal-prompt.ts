@@ -12,7 +12,8 @@ export function createTerminalPrompt(
   input: NodeJS.ReadStream = process.stdin,
   output: NodeJS.WriteStream = process.stdout,
 ): PromptIo {
-  let muted = false;
+  let muted = true;
+  let enteredSecretPrompt = false;
   let abort: ((error: BootstrapError) => void) | null = null;
   const sink = new Writable({
     write(chunk, encoding, callback) {
@@ -26,11 +27,12 @@ export function createTerminalPrompt(
     input,
     output: sink,
     terminal: Boolean(input.isTTY),
+    historySize: 0,
   });
   let closed = false;
   rl.on('close', () => {
     closed = true;
-    muted = false;
+    muted = true;
     abort?.(new BootstrapError('ABORTED', 'Input was cancelled.'));
   });
 
@@ -49,20 +51,29 @@ export function createTerminalPrompt(
         reject(new BootstrapError('ABORTED', 'Input was cancelled.'));
         return;
       }
+      // A terminal may buffer a paste across questions. Keep that text muted
+      // and ask the operator to restart rather than reuse an ambiguous answer.
+      if (rl.line.length || (enteredSecretPrompt && !secret)) {
+        reject(
+          new BootstrapError(
+            'ABORTED',
+            'Restart the command and enter each answer at its prompt.',
+          ),
+        );
+        return;
+      }
       abort = reject;
-      // readline owns the prompt text: it redraws the line (cursor to column 1,
-      // clear to end) when a question starts, which would erase a prompt
-      // written separately and leave the user with a blank line. The mute
-      // starts only after the prompt was drawn, before any key is typed.
+      enteredSecretPrompt ||= secret;
+      muted = secret;
+      if (secret) output.write(question);
       rl.question(question, (answer) => {
-        muted = false;
+        muted = true;
         abort = null;
         if (secret) {
           output.write('\n');
         }
         resolve(answer);
       });
-      muted = secret;
     });
 
   return {

@@ -115,6 +115,22 @@ describe('terminal prompt (synthetic keystrokes)', () => {
     prompt.close();
   });
 
+  it('keeps trailing secret input muted and rejects the next prompt', async () => {
+    const t = fakeTerminal(true);
+    const prompt = createTerminalPrompt(t.input, t.output);
+    const secret = prompt.askSecret('Secret: ');
+    await t.typed('hidden\rtrailing');
+    expect(await secret).toBe('hidden');
+    await expect(prompt.askSecret('Confirm: ')).rejects.toMatchObject({
+      code: 'ABORTED',
+    });
+    await expect(prompt.ask('Name: ')).rejects.toMatchObject({
+      code: 'ABORTED',
+    });
+    expect(t.text()).not.toMatch(/hidden|trailing/);
+    prompt.close();
+  });
+
   it('rejects on Ctrl+C and restores raw mode', async () => {
     const t = fakeTerminal(true);
     const prompt = createTerminalPrompt(t.input, t.output);
