@@ -17,7 +17,7 @@ import {
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { PasswordHasher } from '@nestjs/authentication';
 import EmbeddedPostgres from 'embedded-postgres';
 import pg from 'pg';
@@ -181,6 +181,28 @@ export async function main() {
         .sort();
       for (const directory of directories) {
         await owner.query(readFileSync(join(migrationsDir, directory, 'migration.sql'), 'utf8'));
+      }
+
+      // Synthetic catalog for the disposable database only (hosted seeding uses the guarded CLI).
+      const { WORKFLOW_COMPONENT_DEFINITION_SEEDS } = await import(
+        pathToFileURL(
+          join(API_ROOT, 'dist', 'database', 'seed', 'workflow-component-definitions.data.js'),
+        ).href
+      );
+      for (const seed of WORKFLOW_COMPONENT_DEFINITION_SEEDS) {
+        await owner.query(
+          `INSERT INTO workflow_component_definitions
+             (key, version, display_name, description, settings_schema, is_active, updated_at)
+           VALUES ($1, $2, $3, $4, $5::jsonb, $6, now())`,
+          [
+            seed.key,
+            seed.version,
+            seed.displayName,
+            seed.description,
+            JSON.stringify(seed.settingsSchema),
+            seed.isActive,
+          ],
+        );
       }
 
       const hasher = new PasswordHasher({ logN: 10, r: 8, p: 1 });

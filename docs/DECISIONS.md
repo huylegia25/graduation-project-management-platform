@@ -335,3 +335,6 @@ SEED_EXPECTED_PROJECT_REF=<dev-project-ref> npm run db:bootstrap-admin:apply    
 - `created_by` and `published_by` with timestamps are the audit trail until `audit_logs` (Milestone 7).
 - `project_workflow_snapshots` tables are deferred to Milestone 5 (no `projects` table yet); `GET /admin/terms/:termId/workflow/snapshot-preview` shows what a new project would copy.
 - Status: implemented locally; hosted migration pending owner approval.
+- Owner approvals (2026-12-19): Development migration; snapshot tables deferred to Milestone 5; CLOSED terms cannot be configured; keep the hand-written validator (no Ajv); audit logs deferred to Milestone 7; project creation is blocked when the term has no published configuration; a registration pins the published version at submission and the project snapshot is copied from that pinned version (Milestone 5).
+- Applied to Supabase Development only (project `bmyr...dsbp`): `prisma migrate deploy` succeeded, `migrate status` up to date (5 migrations), `migrate diff` datasource to schema empty. Production unchanged (Option A).
+- UI fix found during browser smoke test: after publishing, the editor is re-keyed on the published configuration id so the new draft is prefilled from the published settings.

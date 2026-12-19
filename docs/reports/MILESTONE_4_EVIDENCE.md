@@ -114,7 +114,7 @@ flowchart TD
 | Web (vitest) | 125 passed (122 + 3 new) |
 | Lint (oxlint API, eslint web), web `tsc -b` | clean |
 
-New database tests cover: catalog, roles/401/403, validation failures, draft/publish/versioning/supersede, closed term, tenant isolation, and constraints/triggers. Browser verification with the local frontend was not performed in this session.
+New database tests cover: catalog, roles/401/403, validation failures, draft/publish/versioning/supersede, closed term, tenant isolation, and constraints/triggers. Browser smoke test and schema drift check: see section 11.
 
 ## 9. Screenshot checklist (owner, priority order)
 
@@ -133,4 +133,10 @@ New database tests cover: catalog, roles/401/403, validation failures, draft/pub
 - No audit_logs yet (Milestone 7); creator/publisher columns serve as trail.
 - Open policy questions OQ-M4-1..3 in `docs/OPEN_QUESTIONS.md`.
 - Migration SQL hand-written; no `prisma migrate diff` drift check was run.
-- No browser end-to-end check performed.
+
+## 11. Verification and Development migration (actual results)
+
+- Browser smoke test (local disposable PostgreSQL, synthetic data): University Admin created a term, opened its Workflow page, saw the 4-component catalog, enabled components, an invalid value (due day 9) was rejected (At most 7), saved draft v1, published v1, created draft v2 prefilled from the published settings, published v2 (v1 superseded) and the snapshot preview returned version 2 with the expected settings. A defect (blank new draft after publish) was fixed.
+- Drift check: 5 migrations replayed on disposable PostgreSQL; `prisma migrate diff` to `schema.prisma` empty. SQL-only triggers, CHECKs, partial indexes and RLS are intentional.
+- Supabase Development (project `bmyr...dsbp`): one pending migration applied with `prisma migrate deploy`; `migrate status` up to date; diff empty. Production unchanged.
+- Owner decisions: see D-022 and OQ-M4-1..3 (Milestone 5 will block project creation without a published configuration and pin the version at registration).

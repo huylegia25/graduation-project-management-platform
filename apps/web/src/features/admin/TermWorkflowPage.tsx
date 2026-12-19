@@ -287,7 +287,7 @@ export function TermWorkflowPage() {
         </Alert>
       )}
       {state.status === 'ready' && (
-        <Editor key={state.data.term.id} data={state.data} onChanged={reload} />
+        <Editor key={`${state.data.term.id}:${state.data.workflow.published?.id ?? 'none'}`} data={state.data} onChanged={reload} />
       )}
     </Stack>
   )

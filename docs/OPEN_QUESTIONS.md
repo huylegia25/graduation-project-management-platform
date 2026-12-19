@@ -62,6 +62,6 @@ Unresolved decisions. Do not implement irreversible choices for these without ap
 
 ## Milestone 4 (workflow configuration)
 
-- OQ-M4-1: At project creation (Milestone 5), what happens when the term has no published configuration (block creation, or create with no components)? Needs owner decision.
-- OQ-M4-2: Which configuration version applies to a registration pending when a new configuration is published (see AGENTS.md section 7A)? Needs owner decision before Milestone 5.
-- OQ-M4-3: Closed terms cannot be configured (provisional; easy to change).
+- OQ-M4-1 (RESOLVED by owner): Project creation (Milestone 5) is blocked when the academic term has no published workflow configuration.
+- OQ-M4-2 (RESOLVED by owner, to implement in Milestone 5): a registration request pins the published configuration version at submission. On approval the project snapshot is copied from that pinned version, even if a newer version was published meanwhile (superseded versions stay readable because they are immutable). This is consistent with AGENTS.md sections 5 and 7A; the only nuance is that "only published configurations are applied" is read as "a configuration that was published", which includes a version since superseded.
+- OQ-M4-3 (RESOLVED by owner): Closed terms cannot be configured.
