@@ -298,15 +298,56 @@ export class WorkflowConfigurationService {
     client: Client = this.database.getClient(),
   ): Promise<WorkflowSnapshotSource> {
     await this.findTerm(client, tenant, termId);
+    const source = await this.findSource(client, tenant, termId);
+    if (!source) {
+      throw new NotFoundException();
+    }
+    return source;
+  }
+
+  /** Published source of a term, or null when nothing is published (no throw). */
+  findPublishedSource(
+    tenant: TenantContext,
+    termId: string,
+    client: Client = this.database.getClient(),
+  ): Promise<WorkflowSnapshotSource | null> {
+    return this.findSource(client, tenant, termId);
+  }
+
+  /**
+   * A specific configuration as a snapshot source. SUPERSEDED versions stay valid
+   * (a registration pinned them while published); drafts never are.
+   */
+  findSourceById(
+    tenant: TenantContext,
+    termId: string,
+    configurationId: string,
+    client: Client = this.database.getClient(),
+  ): Promise<WorkflowSnapshotSource | null> {
+    return this.findSource(client, tenant, termId, configurationId);
+  }
+
+  private async findSource(
+    client: Client,
+    tenant: TenantContext,
+    termId: string,
+    configurationId?: string,
+  ): Promise<WorkflowSnapshotSource | null> {
     const row = await client.workflowConfiguration.findFirst({
-      where: scopeToUniversity(tenant, {
-        academicTermId: termId,
-        status: 'PUBLISHED' as const,
-      }),
+      where: scopeToUniversity(
+        tenant,
+        configurationId
+          ? {
+              id: configurationId,
+              academicTermId: termId,
+              status: { in: ['PUBLISHED', 'SUPERSEDED'] as Status[] },
+            }
+          : { academicTermId: termId, status: 'PUBLISHED' as const },
+      ),
       include: withComponents,
     });
     if (!row?.publishedAt) {
-      throw new NotFoundException();
+      return null;
     }
     const view = toView(row);
     return {

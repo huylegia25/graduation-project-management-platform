@@ -76,3 +76,24 @@ export const CurrentTenant = createParamDecorator(
     return tenantOf(request.user);
   },
 );
+
+/** The authenticated user's id, role and tenant (university-bound roles only). */
+export interface Actor {
+  readonly userId: string;
+  readonly role: 'UNIVERSITY_ADMIN' | 'LECTURER' | 'STUDENT';
+  readonly tenant: TenantContext;
+}
+
+export const CurrentActor = createParamDecorator(
+  (_data: unknown, context: ExecutionContext): Actor => {
+    const request = context
+      .switchToHttp()
+      .getRequest<{ user?: AuthPrincipal }>();
+    const tenant = tenantOf(request.user);
+    const role = request.user?.role;
+    if (!request.user?.id || role === undefined || role === 'PLATFORM_ADMIN') {
+      throw new ForbiddenException();
+    }
+    return { userId: request.user.id, role, tenant };
+  },
+);

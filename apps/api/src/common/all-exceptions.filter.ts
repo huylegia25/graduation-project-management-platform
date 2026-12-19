@@ -7,7 +7,11 @@ import {
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { ValidationFailedException } from './validation.js';
-import { CodedForbiddenException, type ErrorCode } from './error-codes.js';
+import {
+  CodedConflictException,
+  CodedForbiddenException,
+  type ErrorCode,
+} from './error-codes.js';
 
 export interface ErrorResponseBody {
   statusCode: number;
@@ -93,7 +97,10 @@ export function buildErrorBody(
     path,
     timestamp: new Date().toISOString(),
   };
-  if (exception instanceof CodedForbiddenException) {
+  if (
+    exception instanceof CodedForbiddenException ||
+    exception instanceof CodedConflictException
+  ) {
     return { ...body, code: exception.errorCode };
   }
   if (exception instanceof ValidationFailedException) {

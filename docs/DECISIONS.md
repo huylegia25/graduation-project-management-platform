@@ -338,3 +338,36 @@ SEED_EXPECTED_PROJECT_REF=<dev-project-ref> npm run db:bootstrap-admin:apply    
 - Owner approvals (2026-12-19): Development migration; snapshot tables deferred to Milestone 5; CLOSED terms cannot be configured; keep the hand-written validator (no Ajv); audit logs deferred to Milestone 7; project creation is blocked when the term has no published configuration; a registration pins the published version at submission and the project snapshot is copied from that pinned version (Milestone 5).
 - Applied to Supabase Development only (project `bmyr...dsbp`): `prisma migrate deploy` succeeded, `migrate status` up to date (5 migrations), `migrate diff` datasource to schema empty. Production unchanged (Option A).
 - UI fix found during browser smoke test: after publishing, the editor is re-keyed on the published configuration id so the new draft is prefilled from the published settings.
+- Completed: PR #9 merged as `51f4550`; Production verification confirmed by the owner.
+
+## D-023: Registration pinning and project snapshots (Milestone 5)
+
+- Status: accepted by the owner (2026-12-19); migration `20261221120000_create_projects_and_registrations` applied to Supabase Development only.
+- A registration stores `workflow_configuration_id` (the PUBLISHED version at submission; immutable by trigger). Approval creates the project, its student and supervisor rows and the snapshot from that pinned version in one transaction, after `SELECT ... FOR UPDATE` on the registration (a concurrent double approval yields 200 + 409 and one project). A pinned version that became SUPERSEDED is still valid; DRAFT is never valid.
+- `project_workflow_snapshots` / `project_workflow_component_snapshots` copy the configuration version, component key, definition version, enabled flag and settings. They are append-only (UPDATE and DELETE are rejected by triggers) and one snapshot exists per project.
+- Submission and project creation are blocked without a published configuration (`WORKFLOW_NOT_PUBLISHED`), in CLOSED terms (`TERM_CLOSED`), and for registrations when TOPIC_REGISTRATION is disabled (`REGISTRATION_NOT_AVAILABLE`). Review rules (`lecturerApprovalRequired`, `requireLecturerPreference`) are read from the pinned version.
+- One project per student per term (DB unique). A student may hold only one open (PENDING or REVISION_REQUESTED) registration per term; after a rejection a new one may be submitted.
+
+## D-024: Registration status machine and reviewers (Milestone 5, ACCEPTED by the owner 2026-12-19)
+
+- PENDING -> APPROVED | REJECTED | REVISION_REQUESTED; REVISION_REQUESTED -> PENDING by student resubmission; APPROVED and REJECTED are terminal. History is the append-only `registration_request_events`. No withdraw/cancel.
+- Reviewer rule (resolves OQ-016 provisionally): the preferred lecturer reviews only when the pinned `lecturerApprovalRequired` is true; a non-preferred lecturer gets 404. UNIVERSITY_ADMIN may always review in-tenant and must name the supervisor when no preferred lecturer exists. An approving lecturer becomes the supervisor. Reject and request-revision require a comment. A closed term blocks review.
+- Resubmission keeps the existing preferred lecturer when none is sent.
+
+## D-025: Direct project creation (Milestone 5, ACCEPTED by the owner 2026-12-19)
+
+- `POST /projects` (UNIVERSITY_ADMIN) is allowed only when the term's published configuration has TOPIC_REGISTRATION disabled or absent (AGENTS.md section 6, strict reading); otherwise `DIRECT_CREATION_NOT_ALLOWED`. Source ADMIN_CREATED; the snapshot is copied from the configuration published at creation time. It needs an active student, 1 to 5 active lecturers of the same university, and no existing project or open registration for the student.
+- Projects have no edit UI in this milestone. (Group creation and cancellation were added by D-026 and D-027.)
+
+## D-026: Group registration and membership (Milestone 5 extension, owner-approved 2026-12-19)
+
+- Supersedes "one student per project" (D-023, D-025, OQ-011). A registration or project has 1 to 5 students (the cap is a technical limit, not a university rule). The submitting student is the representative and is auto-CONFIRMED; other members must CONFIRM (`POST /registrations/:id/respond`) before approval (`MEMBERS_NOT_CONFIRMED`). Only the representative resubmits or withdraws; members are fixed at submission.
+- Rule: one active registration or project per student per term, enforced by partial unique indexes on `registration_members.is_active` and `project_students.is_active` (maintained by triggers). Rejected or withdrawn registrations and cancelled projects release the students but are never deleted. `registration_members` is added; `project_students` is reused. Approval creates one project, all memberships, supervisors and one shared snapshot atomically.
+
+## D-027: Withdrawal and cancellation (Milestone 5 extension)
+
+- WITHDRAWN registrations: representative only, from PENDING or REVISION_REQUESTED, `SELECT ... FOR UPDATE` serializes against approval. Cancellation: University Admin of the same university only, for non-terminal projects, non-empty reason, records `cancelled_at` and `cancelled_by`; students request it externally. Cancelled projects are read-only (DB guard and `assertProjectActive`). Assumption replaced by the owner's CLOSED-term adjustment (2026-12-19): CLOSED terms still block new registrations, direct project creation, resubmission, member responses, registration approval, workflow changes and any other progression; the two administrative cleanup exceptions are (a) the representative withdrawing an existing unapproved registration and (b) the same-university University Admin cancelling an existing non-terminal project. They never reopen the term or allow new registrations; terminal states and authorization are unchanged. Accepted limits: group size 1 to 5 is the current application limit (not a universal university policy); a declined member means the representative withdraws and registers again (member replacement is deferred).
+
+## D-028: Graduation eligibility (Milestone 5 extension)
+
+- Graduated = has a `project_students` row on a COMPLETED project (derived, no stored flag). Enforced in `assertStudentsEligible` (submit, resubmit, approval, direct creation) and by the DB function `assert_not_graduated`. Accounts stay active; history stays readable; the Student UI shows a notice and disables New registration. The completion workflow is not implemented; tests set COMPLETED through SQL in disposable databases. Migration `20261222120000_group_registration_withdrawal_cancellation` is additive and was applied to Supabase Development on 2026-12-19 with owner approval.

@@ -1,6 +1,6 @@
 ﻿# Project Status
 
-Last updated: 2026-12-20 (Milestone 3 COMPLETED, merged as `94806e0`; Milestone 4 IMPLEMENTED locally, NOT pushed)
+Last updated: 2026-12-21 (Milestone 4 COMPLETED, merged as `51f4550`; Milestone 5 IMPLEMENTED locally, NOT pushed)
 
 ## Summary
 
@@ -742,12 +742,36 @@ Original implementation note: migration `20261219120000_create_academic_terms` w
 
 Owner accepted the Milestone 3 decisions (temporary passwords with mandatory change, no e-mail; term statuses PLANNED/ACTIVE/CLOSED). Migration `20261219120000_create_academic_terms` was applied to Supabase Development only (verified; see section 10 of [reports/MILESTONE_3_EVIDENCE.md](./reports/MILESTONE_3_EVIDENCE.md)). Production has no database and is unchanged (Option A). The branch is pushed with a draft PR; merge awaits owner confirmation. (Superseded: merged, see above.)
 
-## Milestone 4 (workflow component catalog and term configuration): IMPLEMENTED locally, NOT pushed
+## Milestone 4 (workflow component catalog and term configuration): COMPLETED
 
-- Branch `feature/milestone-4-workflow-configuration`. Migration `20261220120000_create_workflow_configurations` verified on disposable PostgreSQL only; NOT applied to Supabase Development or Production (needs separate owner approval).
+- PR #9 (branch `feature/milestone-4-workflow-configuration`) was squash-merged into `main` as `51f45501897bad2588567e2ef0214ca8a0678b0c` ("feat: Milestone 4 workflow configuration per academic term (#9)", 2026-12-19). Production verification was confirmed by the owner. Production keeps Option A (no database, authentication disabled).
+- Migration `20261220120000_create_workflow_configurations` was applied to Supabase Development only (see below); Production unchanged.
+- Previously reported automated results (not re-run in full after the last frontend fix; targeted frontend checks passed): API unit 166, API e2e 23, database integration 165, web 125.
+- The owner collected seven screenshots: term workflow navigation, component configuration, validation, publishing, versioning, Swagger endpoints, and closed-term restrictions.
+- Branch `feature/milestone-4-workflow-configuration` (historical details follow).
+- Migration `20261220120000_create_workflow_configurations` was verified on disposable PostgreSQL, then applied to Supabase Development.
 - Features (University Admin): read the catalog, edit a term's workflow as a draft, validate settings server-side against the catalog schema, publish (previous published version becomes SUPERSEDED), snapshot-source preview. Web page `/university/terms/:termId/workflow`. Decision: D-022. Evidence: [reports/MILESTONE_4_EVIDENCE.md](./reports/MILESTONE_4_EVIDENCE.md).
-- Deferred to Milestone 5: `projects` and `project_workflow_snapshots` tables (no projects exist yet); the snapshot builder/preview exists now.
-- Tests run locally: API unit 166, API e2e 23, database integration 165 (152 + 13 new), web 125. Lint, web build/tsc passed. Browser verification was NOT performed (see evidence, limitations).
+- The project snapshot tables deferred from Milestone 4 were delivered in Milestone 5.
+
+## Milestone 5 (topic registration, projects and workflow snapshots): IMPLEMENTED, migration applied to Supabase Development; draft PR open
+
+- Owner accepted the implementation and decisions D-023 to D-025 (2026-12-19): direct creation only when TOPIC_REGISTRATION is disabled or absent; reviewer rules D-024/OQ-016 retained; one student per project and one project per student per term; no cancellation, withdrawal, group management, notifications or advanced search in this milestone; resubmission keeps the previous preferred lecturer; CLOSED terms block approval; snapshots immutable and version pinning retained.
+- Branch `feature/milestone-5-registration-projects` (from `main` at `51f4550`). Migration `20261221120000_create_projects_and_registrations`: verified on disposable PostgreSQL, then applied to **Supabase Development only** (target `bmyr...dsbp`; exactly one pending migration before apply; `migrate deploy` exit 0; `migrate status` up to date with 6 migrations; `migrate diff` datasource to schema: no difference; 7 of 7 tables exist, all with RLS enabled, 8 triggers, 0 projects/registrations, no accounts seeded). Production untouched (Option A).
+- Delivered: student topic registration (pinned to the published workflow version), lecturer/admin review (approve, reject, request revision), student resubmission, atomic project creation with an immutable workflow snapshot copied from the pinned version, direct project creation by University Admin when TOPIC_REGISTRATION is disabled, role-scoped registration and project pages. Decisions: D-023 to D-025. Evidence: [reports/MILESTONE_5_EVIDENCE.md](./reports/MILESTONE_5_EVIDENCE.md).
+- Tests run locally: API unit 166, API e2e 23, database integration 179 (165 + 14 new), web 127 (125 + 2). Lint, web tsc/eslint/build, API build, `prisma validate` and the schema-drift check passed (final consolidated run in the evidence file).
+- Local browser smoke test (disposable PostgreSQL, synthetic data): student submitted a registration (pinned v1), v2 was published, the lecturer approved in the UI, and the project snapshot showed configuration v1 (BIWEEKLY) in the admin UI and via the API.
+- Second local browser smoke test (follow-up): lecturer requested a revision (a comment is required; the UI blocked an empty comment), the student resubmitted and the history showed Submitted, Revision requested and Resubmitted; University Admin direct creation was blocked in a term with Topic Registration enabled (`DIRECT_CREATION_NOT_ALLOWED` message) and succeeded in a term with Topic Registration disabled (source "Admin created", snapshot v1 with TOPIC_REGISTRATION disabled). One cosmetic MUI warning (resubmit lecturer select) was fixed; web eslint, tsc and 127 web tests re-run: pass. The 495 earlier automated results were reused.
+- Not in scope: progress reports, final documents, completion, audit logs, notifications (Milestones 6 and 7).
+
+### Milestone 5 extension: group registration, withdrawal, cancellation, graduation eligibility (migration applied to Supabase Development)
+
+- Owner-approved before merging PR #10 (2026-12-19). Decisions D-026 to D-028 (supersede "one student per project"). New additive migration `20261222120000_group_registration_withdrawal_cancellation` (migrations 1 to 6 unchanged: only two migration files were added since `51f4550`). **Applied to Supabase Development only** (target `bmyr...dsbp`, 6 applied and exactly 1 pending before; `migrate deploy` exit 0; `migrate status` up to date with 7 migrations; `migrate diff` datasource to schema: no difference; `registration_members` exists with RLS, `project_students.is_active`, 3 cancellation columns, WITHDRAWN in both enums, 4 new triggers, 2 active partial unique indexes, old unique index removed, all public tables have RLS; counts before and after identical: 0 projects, 0 registrations, 0 project_students, 1 user, 0 terms). Production untouched (Option A); no hosted accounts seeded.
+- CLOSED-term adjustment (owner, 2026-12-19): withdrawal by the representative and cancellation by the same-university University Admin are allowed in CLOSED terms as administrative cleanup; everything else stays blocked (D-027).
+- Delivered: group registration with member confirmation, student-only withdrawal, admin-only project cancellation with reason, derived graduation restriction with reusable guards (`apps/api/src/projects/eligibility.ts`), multi-student direct creation, frontend support. Evidence: [reports/MILESTONE_5_EVIDENCE.md](./reports/MILESTONE_5_EVIDENCE.md) section 12.
+- Tests run locally: API unit 166, e2e 23, database integration 192 (179 + 12 + 1 CLOSED-term cleanup test; includes seven-migration replay and drift check), web 128 (final counts); oxlint, API build, web `npm run build`, prisma validate, web tsc and eslint, prettier on touched files: pass. Browser smoke tests passed (group flow, cancellation, graduated notice; then actual withdrawal with confirmation dialog, re-registration, and withdrawal in a CLOSED term).
+- Owner accepted the extension (2026-12-19): group size 1 to 5 as the current application limit, decline means withdraw and register again, one active project per student per term, re-registration after withdrawal or cancellation, graduation derived from COMPLETED projects. Open questions are resolved except member replacement, which is deferred.
+
+## Milestone 4 (historical verification notes)
 ### Milestone 4: verification and Development migration (agent-executed)
 
 - Branch ancestry: `feature/milestone-4-workflow-configuration` descends from `main` at `61bfc2f` (includes M3 PR #7 `94806e0` and the report-materials PR #8). `npm run build` exit code 0.

@@ -220,6 +220,8 @@ export async function main() {
         ['admin.a', 'UNIVERSITY_ADMIN', uniA, 'Synthetic Admin A', false],
         ['lecturer.a', 'LECTURER', uniA, 'Synthetic Lecturer A', false],
         ['student.a', 'STUDENT', uniA, 'Synthetic Student A', false],
+        ['student.a2', 'STUDENT', uniA, 'Synthetic Student A2', false],
+        ['student.a3', 'STUDENT', uniA, 'Synthetic Student A3', false],
         ['admin.b', 'UNIVERSITY_ADMIN', uniB, 'Synthetic Admin B', false],
         ['student.b', 'STUDENT', uniB, 'Synthetic Student B', false],
         ['newlecturer.a', 'LECTURER', uniA, 'Synthetic New Lecturer A', true],

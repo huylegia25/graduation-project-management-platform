@@ -170,3 +170,8 @@ erDiagram
   workflow_component_definitions ||--o{ workflow_configuration_components : defines
   users ||--o{ workflow_configurations : created_or_published
 ```
+
+## Milestone 5 addition: registrations, projects and snapshots
+
+Full diagram and rules: [../reports/MILESTONE_5_EVIDENCE.md](../reports/MILESTONE_5_EVIDENCE.md#4-database-changes). Migration `20261221120000_create_projects_and_registrations` adds `projects`, `project_students`, `project_supervisors`, `project_workflow_snapshots`, `project_workflow_component_snapshots`, `registration_requests` and `registration_request_events`. It is applied to Supabase Development. The extension migration `20261222120000_group_registration_withdrawal_cancellation` adds `registration_members`, `project_students.is_active`, the project cancellation columns and the WITHDRAWN status (ERD in [evidence section 12.5](../reports/MILESTONE_5_EVIDENCE.md)); it is applied to Supabase Development (2026-12-19).
+```

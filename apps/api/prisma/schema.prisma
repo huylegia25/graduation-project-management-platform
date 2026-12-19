@@ -1,6 +1,7 @@
 // Milestone 1 / S3: Prisma infrastructure plus the workflow component catalog table.
 // Milestone 2 / S2-A: authentication tables (universities, users, session families, refresh tokens).
-// Milestone 3: academic terms. Other models are added in later milestones.
+// Milestone 3: academic terms. Milestone 4: workflow configurations.
+// Milestone 5: projects, workflow snapshots and topic registration.
 // The connection URL is not part of the schema; prisma.config.ts supplies it
 // to the CLI and the runtime passes a driver adapter to PrismaClient.
 
@@ -34,6 +35,7 @@ model WorkflowComponentDefinition {
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   configurationComponents WorkflowConfigurationComponent[]
+  snapshotComponents      ProjectWorkflowComponentSnapshot[]
 
   @@unique([key, version], map: "workflow_component_definitions_key_version_key")
   @@map("workflow_component_definitions")
@@ -95,12 +97,21 @@ model User {
   createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  university      University?          @relation(fields: [universityId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  sessionFamilies AuthSessionFamily[]
-  createdWorkflowConfigurations   WorkflowConfiguration[] @relation("WorkflowConfigurationCreatedBy")
-  publishedWorkflowConfigurations WorkflowConfiguration[] @relation("WorkflowConfigurationPublishedBy")
+  university                      University?                @relation(fields: [universityId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  sessionFamilies                 AuthSessionFamily[]
+  createdWorkflowConfigurations   WorkflowConfiguration[]    @relation("WorkflowConfigurationCreatedBy")
+  publishedWorkflowConfigurations WorkflowConfiguration[]    @relation("WorkflowConfigurationPublishedBy")
+  createdProjects                 Project[]                  @relation("ProjectCreatedBy")
+  cancelledProjects               Project[]                  @relation("ProjectCancelledBy")
+  registrationMemberships         RegistrationMember[]
+  projectStudents                 ProjectStudent[]
+  projectSupervisions             ProjectSupervisor[]
+  registrationsAsStudent          RegistrationRequest[]      @relation("RegistrationStudent")
+  registrationsPreferred          RegistrationRequest[]      @relation("RegistrationPreferredLecturer")
+  registrationEvents              RegistrationRequestEvent[]
 
   @@unique([email], map: "users_email_key")
+  @@unique([id, universityId], map: "users_id_university_id_key")
   @@index([universityId, role], map: "users_university_id_role_idx")
   @@index([universityId, isActive], map: "users_university_id_is_active_idx")
   @@map("users")
@@ -176,8 +187,10 @@ model AcademicTerm {
   createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  university University @relation(fields: [universityId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  university             University              @relation(fields: [universityId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   workflowConfigurations WorkflowConfiguration[]
+  projects               Project[]
+  registrationRequests   RegistrationRequest[]
 
   @@unique([universityId, code], map: "academic_terms_university_id_code_key")
   @@unique([id, universityId], map: "academic_terms_id_university_id_key")
@@ -214,12 +227,15 @@ model WorkflowConfiguration {
   createdAt      DateTime                    @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  term        AcademicTerm                     @relation(fields: [academicTermId, universityId], references: [id, universityId], onDelete: Restrict, onUpdate: Restrict, map: "workflow_configurations_academic_term_id_university_id_fkey")
-  createdBy   User                             @relation("WorkflowConfigurationCreatedBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  publishedBy User?                            @relation("WorkflowConfigurationPublishedBy", fields: [publishedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  components  WorkflowConfigurationComponent[]
+  term          AcademicTerm                     @relation(fields: [academicTermId, universityId], references: [id, universityId], onDelete: Restrict, onUpdate: Restrict, map: "workflow_configurations_academic_term_id_university_id_fkey")
+  createdBy     User                             @relation("WorkflowConfigurationCreatedBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  publishedBy   User?                            @relation("WorkflowConfigurationPublishedBy", fields: [publishedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  components    WorkflowConfigurationComponent[]
+  snapshots     ProjectWorkflowSnapshot[]
+  registrations RegistrationRequest[]
 
   @@unique([academicTermId, version], map: "workflow_configurations_academic_term_id_version_key")
+  @@unique([id, academicTermId], map: "workflow_configurations_id_academic_term_id_key")
   @@index([universityId, status], map: "workflow_configurations_university_id_status_idx")
   @@map("workflow_configurations")
 }
@@ -235,10 +251,232 @@ model WorkflowConfigurationComponent {
   createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  configuration WorkflowConfiguration        @relation(fields: [configurationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  configuration WorkflowConfiguration       @relation(fields: [configurationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   definition    WorkflowComponentDefinition @relation(fields: [componentKey, definitionVersion], references: [key, version], onDelete: Restrict, onUpdate: Restrict, map: "workflow_configuration_components_definition_fkey")
 
   @@unique([configurationId, componentKey], map: "wf_config_components_config_key_key")
   @@index([componentKey, definitionVersion], map: "wf_config_components_definition_idx")
   @@map("workflow_configuration_components")
+}
+
+// ---------------------------------------------------------------------------
+// Milestone 5: projects, memberships, workflow snapshots, topic registration.
+//
+// Tenant consistency comes from composite foreign keys (university and term travel
+// with every child row). Roles of referenced users, the registration status machine,
+// snapshot fidelity and append-only behaviour are enforced by triggers in the
+// migration SQL only. A student has at most one project per term (individual
+// projects first, OQ-011); the join tables keep room for groups.
+// ---------------------------------------------------------------------------
+
+enum ProjectStatus {
+  IN_PROGRESS
+  UNDER_REVIEW
+  COMPLETED
+  CANCELLED
+
+  @@map("project_status")
+}
+
+enum ProjectSource {
+  ONLINE_REGISTRATION
+  ADMIN_CREATED
+
+  @@map("project_source")
+}
+
+enum RegistrationStatus {
+  PENDING
+  REVISION_REQUESTED
+  APPROVED
+  REJECTED
+  WITHDRAWN
+
+  @@map("registration_status")
+}
+
+enum RegistrationMemberStatus {
+  PENDING
+  CONFIRMED
+  DECLINED
+
+  @@map("registration_member_status")
+}
+
+enum RegistrationEventType {
+  SUBMITTED
+  REVISION_REQUESTED
+  RESUBMITTED
+  APPROVED
+  REJECTED
+  WITHDRAWN
+
+  @@map("registration_event_type")
+}
+
+model Project {
+  id                 String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  universityId       String        @map("university_id") @db.Uuid
+  academicTermId     String        @map("academic_term_id") @db.Uuid
+  title              String        @db.VarChar(255)
+  description        String?
+  status             ProjectStatus @default(IN_PROGRESS)
+  source             ProjectSource
+  createdById        String        @map("created_by") @db.Uuid
+  cancelledAt        DateTime?     @map("cancelled_at") @db.Timestamptz(3)
+  cancelledById      String?       @map("cancelled_by") @db.Uuid
+  cancellationReason String?       @map("cancellation_reason")
+  createdAt          DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  term                 AcademicTerm              @relation(fields: [academicTermId, universityId], references: [id, universityId], onDelete: Restrict, onUpdate: Restrict, map: "projects_academic_term_id_university_id_fkey")
+  createdBy            User                      @relation("ProjectCreatedBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  cancelledBy          User?                     @relation("ProjectCancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  students             ProjectStudent[]
+  supervisors          ProjectSupervisor[]
+  snapshots            ProjectWorkflowSnapshot[]
+  registrationRequests RegistrationRequest[]
+
+  @@unique([id, universityId, academicTermId], map: "projects_id_university_id_academic_term_id_key")
+  @@index([universityId, academicTermId, status], map: "projects_university_id_academic_term_id_status_idx")
+  @@map("projects")
+}
+
+model ProjectStudent {
+  projectId      String   @map("project_id") @db.Uuid
+  studentId      String   @map("student_id") @db.Uuid
+  universityId   String   @map("university_id") @db.Uuid
+  academicTermId String   @map("academic_term_id") @db.Uuid
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  project Project @relation(fields: [projectId, universityId, academicTermId], references: [id, universityId, academicTermId], onDelete: Restrict, onUpdate: Restrict, map: "project_students_project_fkey")
+  student User    @relation(fields: [studentId, universityId], references: [id, universityId], onDelete: Restrict, onUpdate: Restrict, map: "project_students_student_id_university_id_fkey")
+
+  @@id([projectId, studentId])
+  // Active rows are unique per student and term through a partial unique index (raw SQL).
+  @@index([studentId, academicTermId], map: "project_students_student_id_academic_term_id_idx")
+  @@map("project_students")
+}
+
+model ProjectSupervisor {
+  projectId      String   @map("project_id") @db.Uuid
+  lecturerId     String   @map("lecturer_id") @db.Uuid
+  universityId   String   @map("university_id") @db.Uuid
+  academicTermId String   @map("academic_term_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  project  Project @relation(fields: [projectId, universityId, academicTermId], references: [id, universityId, academicTermId], onDelete: Restrict, onUpdate: Restrict, map: "project_supervisors_project_fkey")
+  lecturer User    @relation(fields: [lecturerId, universityId], references: [id, universityId], onDelete: Restrict, onUpdate: Restrict, map: "project_supervisors_lecturer_id_university_id_fkey")
+
+  @@id([projectId, lecturerId])
+  @@index([lecturerId], map: "project_supervisors_lecturer_id_idx")
+  @@map("project_supervisors")
+}
+
+// Immutable copy of the workflow a project was created with (never updated or deleted).
+model ProjectWorkflowSnapshot {
+  id                       String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  projectId                String   @unique(map: "project_workflow_snapshots_project_id_key") @map("project_id") @db.Uuid
+  universityId             String   @map("university_id") @db.Uuid
+  academicTermId           String   @map("academic_term_id") @db.Uuid
+  sourceConfigurationId    String   @map("source_configuration_id") @db.Uuid
+  configurationVersion     Int      @map("configuration_version")
+  configurationPublishedAt DateTime @map("configuration_published_at") @db.Timestamptz(3)
+  createdAt                DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  project             Project                            @relation(fields: [projectId, universityId, academicTermId], references: [id, universityId, academicTermId], onDelete: Restrict, onUpdate: Restrict, map: "project_workflow_snapshots_project_fkey")
+  sourceConfiguration WorkflowConfiguration              @relation(fields: [sourceConfigurationId, academicTermId], references: [id, academicTermId], onDelete: Restrict, onUpdate: Restrict, map: "project_workflow_snapshots_source_fkey")
+  components          ProjectWorkflowComponentSnapshot[]
+
+  @@index([sourceConfigurationId], map: "project_workflow_snapshots_source_configuration_id_idx")
+  @@map("project_workflow_snapshots")
+}
+
+model ProjectWorkflowComponentSnapshot {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  snapshotId        String   @map("snapshot_id") @db.Uuid
+  componentKey      String   @map("component_key") @db.VarChar(64)
+  definitionVersion Int      @map("definition_version")
+  isEnabled         Boolean  @map("is_enabled")
+  settings          Json?    @db.JsonB
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  snapshot   ProjectWorkflowSnapshot     @relation(fields: [snapshotId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  definition WorkflowComponentDefinition @relation(fields: [componentKey, definitionVersion], references: [key, version], onDelete: Restrict, onUpdate: Restrict, map: "project_wf_component_snapshots_definition_fkey")
+
+  @@unique([snapshotId, componentKey], map: "project_wf_component_snapshots_snapshot_key_key")
+  @@index([componentKey, definitionVersion], map: "project_wf_component_snapshots_definition_idx")
+  @@map("project_workflow_component_snapshots")
+}
+
+// `workflowConfigurationId` pins the configuration that was published at submission;
+// it never changes. A partial unique index allows one open request per student and term.
+model RegistrationRequest {
+  id                      String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  universityId            String             @map("university_id") @db.Uuid
+  academicTermId          String             @map("academic_term_id") @db.Uuid
+  studentId               String             @map("student_id") @db.Uuid
+  preferredLecturerId     String?            @map("preferred_lecturer_id") @db.Uuid
+  workflowConfigurationId String             @map("workflow_configuration_id") @db.Uuid
+  title                   String             @db.VarChar(255)
+  description             String
+  status                  RegistrationStatus @default(PENDING)
+  projectId               String?            @unique(map: "registration_requests_project_id_key") @map("project_id") @db.Uuid
+  createdAt               DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt               DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  term              AcademicTerm               @relation(fields: [academicTermId, universityId], references: [id, universityId], onDelete: Restrict, onUpdate: Restrict, map: "registration_requests_academic_term_id_university_id_fkey")
+  student           User                       @relation("RegistrationStudent", fields: [studentId, universityId], references: [id, universityId], onDelete: Restrict, onUpdate: Restrict, map: "registration_requests_student_id_university_id_fkey")
+  preferredLecturer User?                      @relation("RegistrationPreferredLecturer", fields: [preferredLecturerId, universityId], references: [id, universityId], onDelete: Restrict, onUpdate: Restrict, map: "registration_requests_preferred_lecturer_fkey")
+  configuration     WorkflowConfiguration      @relation(fields: [workflowConfigurationId, academicTermId], references: [id, academicTermId], onDelete: Restrict, onUpdate: Restrict, map: "registration_requests_configuration_fkey")
+  project           Project?                   @relation(fields: [projectId, universityId, academicTermId], references: [id, universityId, academicTermId], onDelete: Restrict, onUpdate: Restrict, map: "registration_requests_project_fkey")
+  events            RegistrationRequestEvent[]
+  members           RegistrationMember[]
+
+  @@unique([id, universityId, academicTermId], map: "registration_requests_id_university_id_academic_term_id_key")
+  @@index([universityId, academicTermId, status], map: "registration_requests_university_id_academic_term_id_status_idx")
+  @@index([preferredLecturerId, status], map: "registration_requests_preferred_lecturer_id_status_idx")
+  @@index([studentId], map: "registration_requests_student_id_idx")
+  @@index([workflowConfigurationId], map: "registration_requests_workflow_configuration_id_idx")
+  @@map("registration_requests")
+}
+
+// Students of a registration (the representative is "studentId" of the request and starts
+// CONFIRMED). "isActive" claims the student's term while the request is open; a partial unique
+// index (raw SQL) keeps one active claim per student and term. Rows are never deleted.
+model RegistrationMember {
+  requestId      String                   @map("request_id") @db.Uuid
+  studentId      String                   @map("student_id") @db.Uuid
+  universityId   String                   @map("university_id") @db.Uuid
+  academicTermId String                   @map("academic_term_id") @db.Uuid
+  status         RegistrationMemberStatus @default(PENDING)
+  isActive       Boolean                  @default(true) @map("is_active")
+  respondedAt    DateTime?                @map("responded_at") @db.Timestamptz(3)
+  createdAt      DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  request RegistrationRequest @relation(fields: [requestId, universityId, academicTermId], references: [id, universityId, academicTermId], onDelete: Restrict, onUpdate: Restrict, map: "registration_members_request_fkey")
+  student User                @relation(fields: [studentId, universityId], references: [id, universityId], onDelete: Restrict, onUpdate: Restrict, map: "registration_members_student_fkey")
+
+  @@id([requestId, studentId])
+  @@index([studentId], map: "registration_members_student_id_idx")
+  @@map("registration_members")
+}
+
+// Append-only history: submissions (with the submitted text) and every review decision.
+model RegistrationRequestEvent {
+  id          String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  requestId   String                @map("request_id") @db.Uuid
+  actorId     String                @map("actor_id") @db.Uuid
+  eventType   RegistrationEventType @map("event_type")
+  comment     String?
+  title       String?               @db.VarChar(255)
+  description String?
+  createdAt   DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  request RegistrationRequest @relation(fields: [requestId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  actor   User                @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([requestId, createdAt], map: "registration_request_events_request_id_created_at_idx")
+  @@map("registration_request_events")
 }
