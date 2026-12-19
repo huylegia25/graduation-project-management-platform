@@ -1,6 +1,6 @@
 ﻿# Project Status
 
-Last updated: 2026-12-19 (Milestone 7 closed, Milestone 8 local delivery)
+Last updated: 2026-12-19 (Milestone 8 Chrome verification and Development migration)
 
 ## Summary
 
@@ -22,10 +22,7 @@ Last updated: 2026-12-19 (Milestone 7 closed, Milestone 8 local delivery)
   to the recorded runs. A full suite rerun on the squash commit was outside that verification.
   The unchanged Windows Backspace test failed again in an isolated Milestone 7 run.
   [Milestone 7 evidence and checklist](./reports/MILESTONE_7_EVIDENCE.md).
-- **Milestone 8 (dashboards, tests and documentation): local delivery, pending owner review.** The final
-  slice adds role-specific dashboard totals and personal in-app notifications. The additive notifications
-  migration applied successfully in the disposable integration suite. The representative group journey passed
-  at the API level. Hosted demo setup and verification await owner approval.
+- **Milestone 8 (dashboards, tests and documentation): implementation accepted locally, follow-up ready for Draft PR review.** Chrome verified four role dashboards, personal inbox read state and access denial, and the group project journey through private PDF download and the graduation restriction. With owner approval, `20261225120000_create_notifications` was applied to Supabase Development. All ten migrations and checksums match, Prisma reports no drift, and constraints, indexes and RLS were verified. The table contained zero rows after migration. Production is on Option A. Check the Draft PR for Vercel commit statuses and review the demo guide for public hosting decisions.
   [Evidence](./reports/MILESTONE_8_EVIDENCE.md) · [Demo guide](./reports/DEMO_GUIDE.md).
 - **Milestone 0: COMPLETED** (approved by the owner on 2026-12-13).
 - PR #1 (branch `feat/milestone-0-health-check`, 9 commits) was squash-merged into `main` as commit
