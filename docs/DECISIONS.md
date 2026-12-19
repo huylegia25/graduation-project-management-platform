@@ -302,7 +302,13 @@ SEED_EXPECTED_PROJECT_REF=<dev-project-ref> npm run db:bootstrap-admin:apply    
 - Failed login, refresh, logout and change-password never trigger a refresh. A successful change-password discards the local session (the server revoked all sessions). `logout` always signs out locally and reports `acknowledged`/`unconfirmed`/`not-applicable` (the backend logout is idempotent and answers 204 even for unknown tokens, so `acknowledged` is not proof of revocation). `logout-all` clears the local session only after a 204.
 - Dependency: `vitest@^4.1.12` (devDependency, node environment, owner-approved) is the only addition; HTTP uses the built-in `fetch`, payload checks are hand-written type guards. MUI, React Router, React Hook Form and Zod are deferred to S6-B.
 
-## D-019: Frontend authentication UI and routing (Milestone 2, S6-B)
+## D-020: Production authentication disabled for Milestone 2 (Option A, S7-C)
+
+- Status: approved by the owner; implemented in S7-C; Production verification pending merge.
+- Production keeps NO database in Milestone 2 (OQ-003). The Production API still requires its own independent `AUTH_JWT_SECRET`, `AUTH_JWT_ISSUER` and `AUTH_JWT_AUDIENCE` (it will not start without them) and must never receive Development credentials. Authentication routes fail safely (login 503 sanitized, refresh/me 401).
+- The Production web project sets `VITE_AUTH_ENABLED=false`, which makes `/login` show "Sign in unavailable" instead of the form (`authAvailability.ts`). An explicit flag was chosen over health data because `/health/db` is `disabled` in Production for diagnostics reasons and a network failure must not be confused with intentional unavailability. Default (unset) is enabled, so Preview and Development are unaffected. The flag is public and advisory; the API remains the security boundary.
+- Accepted: OQ-014 (no override or Prisma upgrade), Preview Deployment Protection stays on (OQ-005), OQ-020. Deferred until public Production authentication: Production database (Option B), WAF rate limiting (OQ-022), refresh-token cleanup (OQ-023), hosted load and Supavisor/scrypt timing.
+
 
 - Status: implemented locally (S6-B); hosted verification pending.
 - `AuthProvider` wraps the `authSession` singleton with `useSyncExternalStore`; context exposes only the token-free session state, a login notice and action functions. Token and refresh logic stays in `sessionManager.ts`. Reload returns to anonymous.

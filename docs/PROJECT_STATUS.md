@@ -1,6 +1,6 @@
 ﻿# Project Status
 
-Last updated: 2026-12-19 (Milestone 2 in progress: S3-S5 pushed to Draft PR #5 and deployed to Preview; bootstrap CLI dry-run verified on Development, no Platform Admin created yet; S2-A and S2-B completed)
+Last updated: 2026-12-19 (Milestone 2 implementation COMPLETE, pending final merge and Production verification; Milestone 3 NOT STARTED)
 
 ## Summary
 
@@ -11,8 +11,11 @@ Last updated: 2026-12-19 (Milestone 2 in progress: S3-S5 pushed to Draft PR #5 a
 - **Milestone 1 (backend foundation and database): COMPLETED.** PR #3 (branch `feat/milestone-1-backend-foundation`)
   was squash-merged into `main` as `a0e51f8`; S1-S7 are completed, Preview-verified and Production-verified by the
   owner. The feature branch has not been deleted. See "Milestone 1" below.
-- **Milestone 2 (authentication and tenant authorization): IN PROGRESS** on branch
-  `feat/milestone-2-authentication`. S0 (compatibility validation of `@nestjs/authentication@1.0.0`) accepted by the
+- **Milestone 2 (authentication and tenant authorization): IMPLEMENTATION COMPLETE (S0-S7-C), pending final merge
+  and Production verification.** Draft PR #5 on branch `feat/milestone-2-authentication`; Production uses Option A
+  (no database, authentication intentionally unavailable, D-020). **Milestone 3 has NOT STARTED.** Historical
+  stage notes below (S0-S6) are kept as written and may say "in progress"; S7-B/S7-C sections are authoritative.
+  Original summary of the early stages follows. S0 (compatibility validation of `@nestjs/authentication@1.0.0`) accepted by the
   owner; decisions in [DECISIONS.md](./DECISIONS.md) D-013 and D-014. **S1 (dependency and configuration)** is
   committed (`e3174b0`), pushed, and in Draft PR #5 (both Vercel Preview deployments succeeded). **S2-A
     (authentication schema) COMPLETED** (`23aad46`) and **S2-B (hosted Development migration) COMPLETED**:
@@ -653,6 +656,35 @@ The web Production project needs only `VITE_API_BASE_URL` (the Production API or
 | Reload signs the user out | Accepted limitation | Tokens are memory-only by design |
 
 Merge recommendation: the milestone MAY be merged with the Production database disabled (Option A), on these conditions: the owner confirms independent Production `AUTH_JWT_*` values and the Production `FRONTEND_URL` are set (or accepts that the Production API stays unbootable until they are); no Development credential is present in Production; both Production deployments are Ready after merge; the post-merge checks below pass; and PR #5 is only marked Ready after explicit approval. Rollback: Vercel instant rollback to the previous Production deployment (`62a246a`) for both projects, no database change is involved. Post-merge checks: `GET /`, `/api/v1/health` 200, `/api/v1/health/db` 503 `disabled`, `/api/v1/docs` 404, `POST /api/v1/auth/login` safe 503, unauthenticated `/api/v1/auth/me` 401, Web root and deep-link reload (`/login`, `/status`), static assets, and CORS for the Production web origin only.
+
+### Milestone 2, S7-C: finalization (approved decisions; agent-executed locally)
+
+**Owner-approved decisions:** (1) Production Option A: no database in Milestone 2; (2) Production uses independent `AUTH_JWT_SECRET`, `AUTH_JWT_ISSUER`, `AUTH_JWT_AUDIENCE`; (3) Deployment Protection stays enabled on both Preview projects (OQ-005 remains open, accepted for this milestone); (4) OQ-014 accepted temporarily (3 high findings under `--omit=dev` via `prisma` -> `@prisma/config` -> `effect`; the deployed function bundle contents remain unverified); (5) no `effect` override and no Prisma upgrade; (6) deferred until public Production authentication: Production database, WAF rate limiting (OQ-022), token cleanup (OQ-023), hosted load testing, Supavisor/scrypt timing. Swagger stays off in Production (OQ-020 accepted).
+
+**Implemented:** `VITE_AUTH_ENABLED` (D-020). When it is exactly `false` (case-insensitive) at build time, `/login` shows "Sign in unavailable" with an informational notice and no form; any other value or none keeps sign-in enabled. Protected routes still redirect to `/login`, `/status` is unchanged. Temporary network/API failures are not affected because the notice depends only on the flag, never on API responses. No backend, contract, schema or dependency change.
+
+| Environment | Web `VITE_AUTH_ENABLED` | API variables |
+|---|---|---|
+| Production | `false` | `AUTH_JWT_SECRET` (new, >= 32 bytes, Production-only), `AUTH_JWT_ISSUER`, `AUTH_JWT_AUDIENCE` (independent of Development), `FRONTEND_URL` = Production web origin; no `DATABASE_URL`/`DIRECT_URL` |
+| Preview | unset | unchanged (Supabase Development, existing `AUTH_JWT_*`) |
+| Development/local | unset | `.env` |
+
+The flag is read at build time, so changing it requires a redeploy of the Production web project.
+
+**Agent-executed checks (S7-C):** web tests 122/122 (5 new: unavailable notice; form kept for unset, empty, `true` and arbitrary values), ESLint 0, `tsc -b` and Vite build 0 (known >500 kB chunk warning: 656.93 kB raw, 205.00 kB gzip). Backend source unchanged since the S7-A regression (163 unit, 23 e2e, 140 database integration), so it was not rerun.
+
+**Final PR scope review against `origin/main` (agent):** only `apps/api`, `apps/web`, `docs/` and `README.md` changed; the single migration added is `20261216120000_create_authentication_tables`; `git merge-tree` reports no conflicts; no `.env`, credentials, database files, images, logs or keys are tracked; a scan of added lines found only synthetic test fixtures (placeholder connection strings in tests). `infra/` remains untracked and unstaged.
+
+**Accepted limitations and open questions (unchanged unless stated):** OQ-003 (Production DB, deferred), OQ-005 and OQ-020 (accepted), OQ-014 (accepted, temporary), OQ-021 (decided: Option A), OQ-022 to OQ-023 (deferred), OQ-024 (notice implemented; the cosmetic 503 label remains), reload signs the user out, hosted Web-to-API Preview authentication unverified, hosted Supavisor/scrypt timing unverified.
+
+**Pre-merge checklist (owner):**
+1. Production API project has `AUTH_JWT_SECRET`, `AUTH_JWT_ISSUER`, `AUTH_JWT_AUDIENCE` set (Production scope only, values different from Development) and `FRONTEND_URL` equal to the Production web origin; `DATABASE_URL`/`DIRECT_URL` absent in Production scope. Verify by name in the Vercel dashboard without copying values.
+2. Production web project has `VITE_AUTH_ENABLED=false` in the Production scope only (Public config); not set in Preview or Development.
+3. Both Preview checks green on the final head; PR description updated; PR still Draft until you approve.
+
+**Post-merge smoke test (Production):** API `GET /` 200; `/api/v1/health` 200; `/api/v1/health/db` 503 `{"status":"disabled"}`; `/api/v1/docs` and `/docs-json` 404; `POST /api/v1/auth/login` with a made-up body returns a sanitized 503 (no database detail); `GET /api/v1/auth/me` without a token 401; preflight from the Production web origin allowed and from another origin without allow-origin. Web: `/` and `/status` load; direct navigation and hard reload of `/login` shows "Sign in unavailable"; `/platform` redirects to `/login`; JS/CSS assets 200; Status page shows Database health as intentionally unavailable. Do not use real credentials.
+
+**Rollback:** in Vercel, instantly roll back each Production project to the previous Production deployment (merge base `62a246a`). No database change is involved, so there is no data rollback. If only the web notice is wrong, correct `VITE_AUTH_ENABLED` and redeploy the web project.
 
 ## Blockers and open items
 

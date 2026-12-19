@@ -32,6 +32,8 @@ Never commit secrets and never put secrets in `VITE_` variables.
 | `SWAGGER_ENABLED` | api | Config (optional) | `true` enables Swagger locally regardless of `NODE_ENV`; ignored on Vercel |
 | `SEED_EXPECTED_PROJECT_REF` | api | Config (per command) | 20-character Supabase Development project reference required by the seed CLI; pass it in the command environment, do not store it in `.env` |
 | `VITE_API_BASE_URL` | web | Public config | API base URL for the matching environment |
+| `VITE_AUTH_ENABLED` | web | Public config (optional) | Build-time flag. Only the value `false` replaces the sign-in form with an "unavailable" notice. Unset or any other value keeps sign-in enabled. Set `false` on the **Production** web project only while the Production API has no database (D-020); leave unset in Preview and Development. Not a security control. |
+| `AUTH_JWT_SECRET` / `AUTH_JWT_ISSUER` / `AUTH_JWT_AUDIENCE` | api | Secret / Config / Config | Required in every environment, including Production without a database (the API will not start without them). Production values must be independent of Development. |
 
 Development and Preview use Supabase Development; Production has **no** database configured in Milestone 1
 (OQ-003) and must never receive Development credentials.

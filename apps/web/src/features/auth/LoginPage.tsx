@@ -16,6 +16,7 @@ import {
 } from '@mui/material'
 import Visibility from '@mui/icons-material/Visibility'
 import VisibilityOff from '@mui/icons-material/VisibilityOff'
+import { isAuthEnabled } from './authAvailability'
 import { useAuth } from './authContext'
 import { loginSchema, type LoginValues } from './authSchemas'
 import { describeLoginFailure, describeNotice } from './authMessages'
@@ -73,6 +74,32 @@ export function LoginPage() {
   }
 
   const notice = endNotice ? describeNotice(endNotice) : null
+
+  if (!isAuthEnabled()) {
+    return (
+      <Box sx={{ minHeight: '100vh', display: 'grid', placeItems: 'center', p: 2 }}>
+        <Paper
+          component="main"
+          variant="outlined"
+          sx={{ width: '100%', maxWidth: 420, p: { xs: 3, sm: 4 } }}
+        >
+          <Stack spacing={2.5}>
+            <Box>
+              <Typography variant="h1" component="h1">
+                Sign in unavailable
+              </Typography>
+              <Typography color="text.secondary">
+                Graduation Project Management Platform
+              </Typography>
+            </Box>
+            <Alert severity="info">
+              Sign-in is not available in this environment yet. Please check back later.
+            </Alert>
+          </Stack>
+        </Paper>
+      </Box>
+    )
+  }
 
   return (
     <Box sx={{ minHeight: '100vh', display: 'grid', placeItems: 'center', p: 2 }}>

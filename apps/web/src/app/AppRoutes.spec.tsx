@@ -102,9 +102,28 @@ async function openAccountMenu(user: ReturnType<typeof userEvent.setup>) {
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
 })
 
 describe('login page', () => {
+  it('explains that sign-in is unavailable when VITE_AUTH_ENABLED is false', () => {
+    vi.stubEnv('VITE_AUTH_ENABLED', 'false')
+    const { api } = mount('/login')
+    expect(screen.getByRole('heading', { name: 'Sign in unavailable' })).toBeTruthy()
+    expect(screen.getByText(/Sign-in is not available in this environment/)).toBeTruthy()
+    expect(screen.queryByLabelText('Email')).toBeNull()
+    expect(api.login).not.toHaveBeenCalled()
+  })
+
+  it.each([undefined, '', 'true', 'anything'])(
+    'keeps the sign-in form when VITE_AUTH_ENABLED is %j',
+    (value) => {
+      vi.stubEnv('VITE_AUTH_ENABLED', value as string)
+      mount('/login')
+      expect(screen.getByLabelText('Email')).toBeTruthy()
+    },
+  )
+
   it('shows validation errors and does not call the API for empty input', async () => {
     const user = userEvent.setup()
     const { api } = mount('/login')
