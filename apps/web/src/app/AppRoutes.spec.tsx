@@ -413,6 +413,18 @@ describe('shell, logout and session expiry', () => {
     expect(screen.getByRole('heading', { name: 'Student' })).toBeTruthy()
   })
 
+  it('shows the expiry notice when sign out of all devices finds the session already revoked', async () => {
+    const user = userEvent.setup()
+    const { session, api } = await signedIn('STUDENT')
+    api.send.mockResolvedValueOnce(http(401))
+    api.refresh.mockResolvedValueOnce(http(401))
+    mount('/student', { session })
+    await openAccountMenu(user)
+    await user.click(await screen.findByRole('menuitem', { name: 'Sign out of all devices' }))
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeTruthy()
+    expect(screen.getByText('Your session has ended. Sign in again to continue.')).toBeTruthy()
+  })
+
   it('redirects to the login page with an expiry notice when the session cannot be refreshed', async () => {
     const { session, api } = await signedIn('STUDENT')
     api.send.mockResolvedValueOnce(http(401))

@@ -61,6 +61,7 @@ export function AuthProvider({ children, session = authSession }: AuthProviderPr
         try {
           const result = await session.logoutAll()
           if (result.ok) setNotice({ kind: 'signed-out-all' })
+          else if (session.getState().status === 'anonymous') setNotice({ kind: 'expired' })
           return result
         } finally {
           userInitiatedEnd.current = false
@@ -71,6 +72,7 @@ export function AuthProvider({ children, session = authSession }: AuthProviderPr
         try {
           const result = await session.changePassword(currentPassword, newPassword)
           if (result.ok) setNotice({ kind: 'password-changed' })
+          else if (session.getState().status === 'anonymous') setNotice({ kind: 'expired' })
           return result
         } finally {
           userInitiatedEnd.current = false

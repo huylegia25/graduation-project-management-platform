@@ -490,6 +490,41 @@ Milestone 2 is the next milestone and has NOT STARTED.
 - Agent-run checks: 115 Vitest tests (68 S6-A Node tests + 47 jsdom UI tests), ESLint and `npm run build` passed.
 - Known limitations: Vercel deep-link refresh (for example `/login`) needs an SPA rewrite in `apps/web/vercel.json` (not changed; S6-C prerequisite); reload signs the user out; bundle is about 656 kB (a code-split is not done yet); not verified against hosted Preview; Web-to-API Preview connectivity remains unresolved (Deployment Protection suspected, not verified). Landing pages are placeholders without business data.
 
+### Milestone 2, S6-C: local browser integration, UX hardening and SPA readiness (IMPLEMENTED locally; not pushed)
+
+**Disposable local environment (agent-built, loopback only).** `apps/api/test/local-integration/start.mjs` starts an embedded PostgreSQL cluster in a temp directory on a dynamic 127.0.0.1 port, replays the real Prisma migrations, seeds synthetic data and runs the real built API (`dist/main.js`) with a minimal synthetic environment (no `.env` is read; synthetic JWT secret/issuer/audience; per-run random passwords written to a temp `credentials.json`). It fails closed unless the database is loopback, not port 5432/6543, owned by `gpmp_local_owner` and named `gpmp_local_*`. It is not compiled by `tsconfig.build.json` and has no HTTP test endpoints. `stop.mjs` kills only the recorded PIDs and deletes only its own temp directory. No hosted database was contacted.
+
+Fixture: universities `local-a` and `local-b`; users `platform.admin`, `admin.a`, `lecturer.a`, `student.a`, `admin.b`, `student.b`, and `newlecturer.a` (must change password), all `@example.test`.
+
+Commands (PowerShell):
+
+```powershell
+# terminal 1 - API + database
+cd apps\api; npm run build; npm run local:integration     # Ctrl+C stops and cleans up
+# terminal 2 - frontend
+cd apps\web; $env:VITE_API_BASE_URL='http://127.0.0.1:3100'; npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
+# orphan cleanup if a terminal was killed abruptly
+cd apps\api; npm run local:integration:stop
+# passwords: read the credentials.json path printed by the launcher (do not share)
+```
+
+**Browser tests executed by the agent (integrated browser, synthetic data):** anonymous `/student` redirected to `/login`; empty-form validation; invalid credentials show the generic message; login for all four roles lands on the correct page; direct navigation to another role's route goes to `/forbidden`; `/` and `/login` while signed in redirect to the role home; unknown route shows not-found; reload returns to anonymous; sign-out shows the "server acknowledged" notice; `newlecturer.a` is forced to `/change-password` (direct `/lecturer` is bounced back, only Sign out is offered), client validation, wrong-current-password message (403), success returns to `/login` with a notice, old password rejected, new password works; session revoked elsewhere (via API logout-all) then Sign out of all devices leads to `/login`; `/status` works against the local API; no localStorage/sessionStorage/cookie/IndexedDB entries and no tokens in URLs; no horizontal overflow at 375 px, drawer and account menu work; Enter submits the login form. CORS (curl): allowed origin receives `Access-Control-Allow-Origin`, a foreign origin receives none. Console showed only the expected 401/403 resource messages from deliberate failures; `net::ERR_ABORTED` on 204 responses is a browser artifact of the page navigating away.
+
+**Defect found and fixed:** when the session was already revoked, "Sign out of all devices" (and change password) cleared the session but showed no notice because the action was flagged user-initiated. The provider now shows the expiry notice when the action fails and the session is anonymous (regression test added; 116 tests).
+
+**Not executed (owner):** real multi-context/multi-device concurrency (the sandboxed browser cannot open a second context), visual contrast audit with assistive tooling, other browsers, hosted Preview checks.
+
+**SPA rewrite:** `apps/web/vercel.json` uses the rewrite from the official Vercel Vite guide (`/(.*)` to `/index.html`). Vercel serves existing static files first, so `/assets/*` keeps working; a missing asset path will return `index.html`. API project configuration is untouched. Hosted tests after push: open `<web-preview>/login`, `/student` and `/status` directly and reload; confirm `/assets/*.js` returns JavaScript.
+
+**Bundle:** build before: `index-*.js` 655.83 kB raw / 204.77 kB gzip (about 202.5 kB measured by gzip stream), CSS 0.85 kB. An experiment with `React.lazy` for the shell, role pages, change-password and status pages gave 622.58 kB / 196.72 kB (about -5% / -4%) because MUI, React Hook Form and Zod are needed by the login page anyway. That is not material, so it was reverted and not shipped. Revisit when business pages arrive.
+
+**Preview connectivity (still unresolved, owner-executed diagnostics).** The web client uses `fetch` with `credentials: 'omit'`, `Authorization` header only, and the API allows only configured origins. Vercel Deployment Protection is evaluated before the application: a protected deployment answers with Vercel's own 401/HTML and no application CORS headers, which differs from an application 401 (JSON error body) and from a CORS failure (a normal API response without `Access-Control-Allow-Origin`). Checklist (no secrets, no bypass):
+1. `curl.exe -i https://<api-preview>/api/v1/health` from a plain shell. A Vercel authentication page or `_vercel_sso_nonce`/401 HTML means protection; a JSON health body means the API is reachable.
+2. `curl.exe -i -X OPTIONS -H "Origin: https://<web-preview>" -H "Access-Control-Request-Method: POST" https://<api-preview>/api/v1/auth/login`. Expect 204 with `Access-Control-Allow-Origin` equal to the origin only if protection is off and `FRONTEND_URL` contains that exact origin.
+3. In the browser DevTools Network tab on the web Preview, check whether the failing request's response is HTML from Vercel (protection), JSON (application) or blocked with no response (CORS).
+4. Confirm `FRONTEND_URL` on the API Preview contains the exact web Preview origin and `VITE_API_BASE_URL` on the web Preview points to the matching API Preview.
+Candidate resolutions (owner decision): (a) set the API project's Preview protection to none (simplest; exposes Preview API publicly, which is already guarded by JWT auth; weaker for unfinished work), (b) keep protection and test Preview only through an owner-authenticated browser session of both projects (no code change, cross-site cookie behaviour must be verified), (c) Protection Bypass for Automation for non-browser smoke tests only (must never be embedded in the frontend), (d) stable custom domains/aliases with Production-only exposure and staging protection policy, (e) same-origin proxying of the API through the web project (architecture change, not recommended without approval).
+
 ## Blockers and open items
 
 See [OPEN_QUESTIONS.md](./OPEN_QUESTIONS.md).

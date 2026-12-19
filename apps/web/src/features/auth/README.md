@@ -48,6 +48,6 @@ Error body: `{statusCode, error, message, path, timestamp, code?, details?}`. `c
 - Routes: `/login`, `/change-password`, `/platform`, `/university`, `/lecturer`, `/student`, `/forbidden`, `/status`, not-found.
 - Local run with synthetic data: `npm test` uses mocked APIs. For a browser run, `npm run dev` needs a disposable local API with a disposable database; never use hosted or real credentials.
 
-## S6-C prerequisites
+## S6-C (local browser integration)
 
-Vercel SPA rewrite for deep links, hosted Web-to-API Preview connectivity (Deployment Protection), optional code splitting.
+Run the web app against the disposable local API/database described in `docs/PROJECT_STATUS.md` (S6-C): `cd apps\api; npm run build; npm run local:integration`, then `cd apps\web; $env:VITE_API_BASE_URL='http://127.0.0.1:3100'; npm run dev -- --host 127.0.0.1 --port 5173 --strictPort`. `apps/web/vercel.json` provides the SPA rewrite. A route-level `React.lazy` experiment saved only about 5% and was not adopted. Hosted Web-to-API Preview connectivity (Deployment Protection) remains unresolved; see the diagnostic checklist in `docs/PROJECT_STATUS.md`.
