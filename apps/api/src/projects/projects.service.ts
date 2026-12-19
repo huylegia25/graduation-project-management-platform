@@ -4,6 +4,7 @@ import { scopeToUniversity, type Actor } from '../authorization/index.js';
 import { CodedConflictException, ERROR_CODES } from '../common/error-codes.js';
 import { DatabaseService } from '../database/database.service.js';
 import { WorkflowConfigurationService } from '../workflow/workflow-configuration.service.js';
+import { writeAudit } from './audit.js';
 import type {
   CancelProjectDto,
   CreateProjectDto,
@@ -21,6 +22,7 @@ import type { Paged } from './registrations.service.js';
 const include = {
   term: { select: { id: true, code: true, name: true, status: true } },
   cancelledBy: { select: { id: true, fullName: true } },
+  completedBy: { select: { id: true, fullName: true } },
   students: {
     include: { student: { select: { id: true, fullName: true, email: true } } },
   },
@@ -52,6 +54,10 @@ export interface ProjectView {
     cancelledAt: Date;
     reason: string;
     cancelledBy: { id: string; fullName: string } | null;
+  } | null;
+  completion: {
+    completedAt: Date;
+    completedBy: { id: string; fullName: string } | null;
   } | null;
   /** University Admin only: the project can be cancelled right now. */
   canCancel: boolean;
@@ -92,6 +98,9 @@ const toView = (row: Row, actor: Actor): ProjectView => ({
           cancelledBy: row.cancelledBy,
         }
       : null,
+  completion: row.completedAt
+    ? { completedAt: row.completedAt, completedBy: row.completedBy }
+    : null,
   canCancel:
     actor.role === 'UNIVERSITY_ADMIN' && !isTerminalProject(row.status),
   createdAt: row.createdAt,
@@ -255,6 +264,11 @@ export class ProjectsService {
           cancelledById: actor.userId,
           cancellationReason: dto.reason,
         },
+      });
+      await writeAudit(tx, actor, {
+        action: 'PROJECT_CANCELLED',
+        entityType: 'project',
+        entityId: id,
       });
     });
     return this.get(actor, id);

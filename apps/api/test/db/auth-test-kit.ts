@@ -12,6 +12,7 @@ import {
   MIGRATION_6,
   MIGRATION_7,
   MIGRATION_8,
+  MIGRATION_9,
   replayMigrations,
   type TestDatabase,
 } from './harness.js';
@@ -40,6 +41,7 @@ export async function createAuthDatabase(): Promise<TestDatabase> {
     MIGRATION_6,
     MIGRATION_7,
     MIGRATION_8,
+    MIGRATION_9,
   ]);
   return db;
 }

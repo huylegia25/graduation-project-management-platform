@@ -67,8 +67,9 @@ model University {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  users User[]
-  terms AcademicTerm[]
+  users     User[]
+  terms     AcademicTerm[]
+  auditLogs AuditLog[]
 
   @@unique([code], map: "universities_code_key")
   @@map("universities")
@@ -97,17 +98,21 @@ model User {
   createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  university                      University?                @relation(fields: [universityId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  university                      University?                     @relation(fields: [universityId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   sessionFamilies                 AuthSessionFamily[]
-  createdWorkflowConfigurations   WorkflowConfiguration[]    @relation("WorkflowConfigurationCreatedBy")
-  publishedWorkflowConfigurations WorkflowConfiguration[]    @relation("WorkflowConfigurationPublishedBy")
-  createdProjects                 Project[]                  @relation("ProjectCreatedBy")
-  cancelledProjects               Project[]                  @relation("ProjectCancelledBy")
+  createdWorkflowConfigurations   WorkflowConfiguration[]         @relation("WorkflowConfigurationCreatedBy")
+  publishedWorkflowConfigurations WorkflowConfiguration[]         @relation("WorkflowConfigurationPublishedBy")
+  createdProjects                 Project[]                       @relation("ProjectCreatedBy")
+  cancelledProjects               Project[]                       @relation("ProjectCancelledBy")
+  completedProjects               Project[]                       @relation("ProjectCompletedBy")
+  recordedEvaluations             ProjectEvaluation[]
+  completionConfirmations         ProjectCompletionConfirmation[]
+  auditLogs                       AuditLog[]
   registrationMemberships         RegistrationMember[]
   projectStudents                 ProjectStudent[]
   projectSupervisions             ProjectSupervisor[]
-  registrationsAsStudent          RegistrationRequest[]      @relation("RegistrationStudent")
-  registrationsPreferred          RegistrationRequest[]      @relation("RegistrationPreferredLecturer")
+  registrationsAsStudent          RegistrationRequest[]           @relation("RegistrationStudent")
+  registrationsPreferred          RegistrationRequest[]           @relation("RegistrationPreferredLecturer")
   registrationEvents              RegistrationRequestEvent[]
   reportVersions                  ProgressReportVersion[]
   reportReviews                   ProgressReportReview[]
@@ -330,12 +335,17 @@ model Project {
   cancelledAt        DateTime?     @map("cancelled_at") @db.Timestamptz(3)
   cancelledById      String?       @map("cancelled_by") @db.Uuid
   cancellationReason String?       @map("cancellation_reason")
+  completedAt        DateTime?     @map("completed_at") @db.Timestamptz(3)
+  completedById      String?       @map("completed_by") @db.Uuid
   createdAt          DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  term                 AcademicTerm              @relation(fields: [academicTermId, universityId], references: [id, universityId], onDelete: Restrict, onUpdate: Restrict, map: "projects_academic_term_id_university_id_fkey")
-  createdBy            User                      @relation("ProjectCreatedBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  cancelledBy          User?                     @relation("ProjectCancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  term                 AcademicTerm                    @relation(fields: [academicTermId, universityId], references: [id, universityId], onDelete: Restrict, onUpdate: Restrict, map: "projects_academic_term_id_university_id_fkey")
+  createdBy            User                            @relation("ProjectCreatedBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  cancelledBy          User?                           @relation("ProjectCancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  completedBy          User?                           @relation("ProjectCompletedBy", fields: [completedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  evaluations          ProjectEvaluation[]
+  confirmations        ProjectCompletionConfirmation[]
   students             ProjectStudent[]
   supervisors          ProjectSupervisor[]
   snapshots            ProjectWorkflowSnapshot[]
@@ -610,4 +620,61 @@ model ProjectDocumentReview {
   reviewer User            @relation(fields: [reviewerId, universityId], references: [id, universityId], onDelete: Restrict, onUpdate: Restrict, map: "project_document_reviews_reviewer_fkey")
 
   @@map("project_document_reviews")
+}
+
+// Milestone 7. Official evaluation of a project: append-only versions, the highest version is
+// the current official result (a correction is a new version). Result text is free-form: the
+// platform defines no grading scale, weighting or pass threshold.
+model ProjectEvaluation {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  projectId      String   @map("project_id") @db.Uuid
+  universityId   String   @map("university_id") @db.Uuid
+  academicTermId String   @map("academic_term_id") @db.Uuid
+  versionNumber  Int      @map("version_number")
+  defenseDate    DateTime @map("defense_date") @db.Date
+  result         String   @db.VarChar(100)
+  comments       String?
+  recordedById   String   @map("recorded_by") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  project    Project @relation(fields: [projectId, universityId, academicTermId], references: [id, universityId, academicTermId], onDelete: Restrict, onUpdate: Restrict, map: "project_evaluations_project_fkey")
+  recordedBy User    @relation(fields: [recordedById, universityId], references: [id, universityId], onDelete: Restrict, onUpdate: Restrict, map: "project_evaluations_recorder_fkey")
+
+  @@unique([projectId, versionNumber], map: "project_evaluations_project_id_version_number_key")
+  @@map("project_evaluations")
+}
+
+// One confirmation per project member (student or supervising lecturer); never changed or removed.
+model ProjectCompletionConfirmation {
+  projectId      String   @map("project_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  universityId   String   @map("university_id") @db.Uuid
+  academicTermId String   @map("academic_term_id") @db.Uuid
+  role           UserRole
+  confirmedAt    DateTime @default(now()) @map("confirmed_at") @db.Timestamptz(3)
+
+  project Project @relation(fields: [projectId, universityId, academicTermId], references: [id, universityId, academicTermId], onDelete: Restrict, onUpdate: Restrict, map: "project_completion_confirmations_project_fkey")
+  user    User    @relation(fields: [userId, universityId], references: [id, universityId], onDelete: Restrict, onUpdate: Restrict, map: "project_completion_confirmations_user_fkey")
+
+  @@id([projectId, userId])
+  @@map("project_completion_confirmations")
+}
+
+// Append-only audit trail of important academic status changes (Milestone 7: evaluation,
+// completion confirmation, completion, cancellation).
+model AuditLog {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  universityId String   @map("university_id") @db.Uuid
+  actorId      String   @map("actor_id") @db.Uuid
+  action       String   @db.VarChar(64)
+  entityType   String   @map("entity_type") @db.VarChar(64)
+  entityId     String   @map("entity_id") @db.Uuid
+  details      Json?    @db.JsonB
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  university University @relation(fields: [universityId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  actor      User       @relation(fields: [actorId, universityId], references: [id, universityId], onDelete: Restrict, onUpdate: Restrict, map: "audit_logs_actor_fkey")
+
+  @@index([universityId, entityType, entityId, createdAt], map: "audit_logs_entity_idx")
+  @@map("audit_logs")
 }

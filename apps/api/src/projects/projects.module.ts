@@ -6,6 +6,8 @@ import { ACTIVITY_CLOCK } from './activity-context.js';
 import { createDocumentStorage, DOCUMENT_STORAGE } from './document-storage.js';
 import { ProgressReportsService } from './progress-reports.service.js';
 import { ProjectActivitiesController } from './project-activities.controller.js';
+import { ProjectCompletionController } from './project-completion.controller.js';
+import { ProjectCompletionService } from './project-completion.service.js';
 import { ProjectDocumentsService } from './project-documents.service.js';
 import {
   ProjectsController,
@@ -21,12 +23,14 @@ import { RegistrationsService } from './registrations.service.js';
     RegistrationsController,
     ProjectsController,
     ProjectActivitiesController,
+    ProjectCompletionController,
   ],
   providers: [
     RegistrationsService,
     ProjectsService,
     ProgressReportsService,
     ProjectDocumentsService,
+    ProjectCompletionService,
     { provide: ACTIVITY_CLOCK, useValue: () => new Date() },
     { provide: DOCUMENT_STORAGE, useFactory: () => createDocumentStorage() },
   ],
