@@ -1,6 +1,6 @@
 # Milestone 7 Evidence: Project Evaluation and Completion
 
-Status: implemented locally on `feature/milestone-7-evaluation-completion`; not pushed, no PR, migration not applied to any hosted database. Decisions: D-033 to D-035. Open questions: OQ-012, OQ-013, OQ-019 (answered provisionally, owner to confirm).
+Status: implemented locally on `feature/milestone-7-evaluation-completion`; not pushed, no PR, migration not applied to any hosted database. Decisions: D-033 to D-035. Owner decisions for Milestone 7 are recorded in D-033 and D-034.
 
 ## 1. Requirements and use cases
 
@@ -10,7 +10,7 @@ Status: implemented locally on `feature/milestone-7-evaluation-completion`; not 
 | UC-2 Confirm completion | STUDENT (project member), LECTURER (supervisor) | One confirmation per user, only when the snapshot requires it |
 | UC-3 Complete project | UNIVERSITY_ADMIN | Status `COMPLETED` when every snapshot requirement is met; otherwise 409 |
 | UC-4 View completion state | STUDENT, LECTURER (members), UNIVERSITY_ADMIN (own university) | Requirements, evaluation history, confirmations |
-| UC-5 Graduation restriction | System | Completed students can no longer be registered, grouped or admin-assigned |
+| UC-5 Graduation restriction | System | All members who graduate keep sign-in, password change and authorized history access. Academic writes are blocked across terms. |
 
 ## 2. Business rules
 
@@ -26,7 +26,7 @@ Status: implemented locally on `feature/milestone-7-evaluation-completion`; not 
 | --- | --- | --- | --- | --- |
 | `GET /projects/:id/completion` | 403 | own university | supervised projects | own project |
 | `POST /projects/:id/evaluations` | 403 | yes | 403 | 403 |
-| `POST /projects/:id/completion/confirm` | 403 | 403 | supervisor only | member only |
+| `POST /projects/:id/completion/confirm` | 403 | 403 | supervisor only | active, eligible member only |
 | `POST /projects/:id/complete` | 403 | yes | 403 | 403 |
 
 Cross-university or non-member access returns 404 (no existence leak).
@@ -98,9 +98,13 @@ stateDiagram-v2
 
 ## 7. Graduation eligibility design
 
-No new mechanism. `graduatedStudentIds` treats a student as graduated when an active membership belongs to a `COMPLETED` project; `assertStudentsEligible` runs at registration submit, resubmit, approval, group-member confirmation and admin direct creation. Group projects: completing the project graduates every member.
+Graduation is derived from an existing project membership on a `COMPLETED` project. Completion graduates every member of a group. The existing eligibility checks cover registration submission, resubmission, group participation confirmation, approval and direct creation. Approval and direct creation validate every member.
 
-## 8. Actual verification results (2026-12-19, local)
+Graduated students retain authorized project, registration, report, document and evaluation history. Existing projects in other terms keep their current status. Registration withdrawal, invitation responses, report submissions and revisions, document uploads and new versions, and completion confirmations are read-only for the graduated student. Student writes share the same student row lock as project completion, so the write rechecks eligibility in its transaction. Account operations retain their original authorization rules.
+
+## 8. Local verification
+
+### Original implementation results (2026-12-19)
 
 | Check | Result |
 | --- | --- |
@@ -113,7 +117,7 @@ No new mechanism. `graduatedStudentIds` treats a student as graduated when an ac
 
 New tests: `test/completion-rules.spec.ts` (3) and `test/db/completion.db-spec.ts` (4: requirement gating with evaluation versions, duplicate confirmation, tenant and role denial, read-only afterwards, audit entries, trigger blocking reopen; snapshot-driven rules incl. disabled PROJECT_COMPLETION; cancelled projects; group graduation).
 
-### Browser end-to-end (real UI against the local disposable API, synthetic accounts)
+### Original browser run (real UI against the local disposable API, synthetic accounts)
 
 Setup through the API: term, published workflow (reporting, documents, completion with all flags true) and one group project (student A, student A2, lecturer A). Everything else through the browser (Chromium, Vite dev server):
 
@@ -129,22 +133,44 @@ Bug found by this run and fixed: the web client only surfaced whitelisted error 
 
 Not exercised in the browser: registration submit by a graduated student (the demo term had topic registration off; covered by existing DB tests with the same check).
 
-## 9. Known limitations
+### Local handoff verification (2026-12-19)
 
-- Provisional policy (admin evaluates and completes; confirmation rules); owner confirmation pending.
-- No notifications (deferred, not in canonical M7 scope) and no audit-log UI.
-- A graduated student's other active project in a different term is not auto-cancelled.
-- A completed project cannot be reopened (DB trigger); a controlled reopen would need a new decision.
-- The admin dialog still showed the Cancel project button on a project completed in the same session until reload (view not refreshed); the API refuses the cancellation.
-- Hosted migration, Preview deployment and hosted smoke tests not done (local-only milestone).
+| Check | Observed result |
+| --- | --- |
+| API `npm run prisma:validate`, `npm run build`, `npm run lint`, Prettier check on changed API files | Passed |
+| API `npm run test:db -- test/db/completion.db-spec.ts test/db/projects-group.db-spec.ts test/db/activities.db-spec.ts` | 31 passed across 3 files on disposable PostgreSQL |
+| API `npm run test:e2e` | 23 passed |
+| API `npm test` | 178 passed, 1 failed in the unchanged Windows terminal-prompt Backspace test |
+| Web `npm run lint`, `npm test`, `npm run build` | Passed, including 130 tests. Vite reported a bundle over 500 kB. |
 
-## 10. Screenshot checklist (owner to capture; priority order)
+The focused integration test completes a group through the application API and verifies both members. It checks registration in an online-enabled term, resubmission, invitation responses, withdrawal, staff approval of a previously confirmed member, direct creation with a graduated member, report and document write denial, and confirmation denial in a different active project. It reads project status, evaluation, report history, document metadata and the authorized download.
 
-| # | File | Role and route | Preparation | Caption |
-| --- | --- | --- | --- | --- |
-| 1 | `m7-01-requirements-unmet.png` | UNIVERSITY_ADMIN, `/university/projects`, project dialog | Project with all components, student/lecturer approvals done, no evaluation | Completion blocked: unmet requirements and error message |
-| 2 | `m7-02-evaluation-recorded.png` | UNIVERSITY_ADMIN, same dialog | Record evaluation | Official evaluation version 1 |
-| 3 | `m7-03-confirmations.png` | LECTURER, `/lecturer/projects` | Student(s) confirmed | Confirmations per member |
-| 4 | `m7-04-completed-admin.png` | UNIVERSITY_ADMIN | Press Complete project | Project completed |
-| 5 | `m7-05-completed-student.png` | STUDENT, `/student/projects` | After completion | Read-only completed project with history |
-| 6 | `m7-06-graduated-blocked.png` | UNIVERSITY_ADMIN, New project dialog | Select a graduated student in a new term | Graduated student rejected (`STUDENT_GRADUATED`) |
+### Chrome smoke test (disposable API, Vite, synthetic accounts)
+
+- `admin.a@example.test` opened the group project, saw the unmet-evaluation error, recorded the evaluation and completed the project. The existing dialog showed the completed banner and completion metadata immediately. Cancel project, Record evaluation and Complete project were no longer present.
+- `student.a2@example.test` signed in after completion. New registration was disabled, the completed project and evaluation remained visible, and the other active project showed the graduation notice and its report, document, download control and evaluation without student write controls.
+- Direct API checks on the same disposable environment returned `409 STUDENT_GRADUATED` for both group members in a separate term with Topic Registration enabled. The second member subsequently changed their password and signed in with the new password. The authorized document download was exercised in the integration suite.
+
+## 9. Known limitations and Development handoff
+
+- Graduation leaves other projects in their current status. University Admin handles administrative cleanup.
+- Audit events are stored in the API transaction. The milestone includes no audit-log interface or notifications.
+- Migration `20261224120000_project_evaluation_and_completion` replayed on disposable PostgreSQL. Recorded Development status is pending, based on the handoff and the last recorded hosted migration. Hosted status was not queried in this review.
+- After owner review, verify the Development target and its session-pooler `DIRECT_URL` in `apps/api`. Run `npx prisma migrate status` and confirm this is the only pending migration. Run `npx prisma migrate deploy`, then `npx prisma migrate status` and `npx prisma migrate diff --from-config-datasource --to-schema --exit-code`. Keep Production on Option A.
+- After owner review and migration validation, push the feature branch and open a PR to `main`. Verify both Vercel Preview deployments with the matching Development API, CORS and authorized synthetic smoke tests if the owner approves hosted test data. Record the Preview URLs and results before requesting merge.
+
+## 10. Screenshot checklist
+
+Launch the disposable API from `apps/api` with `npm run local:integration` after `npm run build`. Read the synthetic passwords from the temporary credentials file printed by the launcher. Start Vite from `apps/web` with `VITE_API_BASE_URL=http://127.0.0.1:3100`, host `127.0.0.1` and port `5173`. Capture the browser content only.
+
+Prepare a group project for `student.a@example.test` and `student.a2@example.test`, supervised by `lecturer.a@example.test`. Publish a workflow requiring evaluation and both confirmations. If reporting and final documents are enabled, first submit and approve the report and document. Before completing the group, prepare a second project for the same students in another term with report, document and evaluation history, and publish a third term with Topic Registration enabled.
+
+| File | Account and route | Preparation |
+| --- | --- | --- |
+| `m7-01-requirements-unmet.png` | `admin.a@example.test` ? `/university/projects` | Confirm all group members and the supervisor, then press Complete project before recording evaluation. |
+| `m7-02-evaluation-recorded.png` | `admin.a@example.test` ? `/university/projects` | Record evaluation and show version 1 in the project dialog. |
+| `m7-03-confirmations.png` | `lecturer.a@example.test` ? `/lecturer/projects` | Open the project and show confirmation rows for both students and the supervisor. |
+| `m7-04-completed-admin.png` | `admin.a@example.test` ? `/university/projects` | Press Complete project after the requirements are met. Capture the same dialog with its completed banner and Close action. |
+| `m7-05-completed-student.png` | `student.a@example.test` ? `/student/projects` | Open the completed group project and show the read-only banner and evaluation. |
+| `m7-06-graduated-blocked.png` | `student.a2@example.test` ? `/student/registrations` | Show the graduation notice and disabled New registration after completing the group project. |
+| `m7-07-active-project-history.png` | `student.a2@example.test` ? `/student/projects` | Open the second project and show the graduation notice and visible history alongside its active status. |

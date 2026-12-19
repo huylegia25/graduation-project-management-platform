@@ -12,9 +12,9 @@ Last updated: 2026-12-19 (Milestone 6 COMPLETED, merged as `f0d1f1e`; Milestone 
   `MILESTONE_6_EVIDENCE.md` before the follow-up; later runs were targeted and are recorded separately there (the
   509 Milestone 5 tests were not rerun individually). Limitation: the deployed Preview API upload path was not
   exercised.
-- **Milestone 7 (evaluation and completion): IMPLEMENTED LOCALLY, awaiting owner review.** Branch
+- **Milestone 7 (evaluation and completion): local follow-up ready for owner review.** Branch
   `feature/milestone-7-evaluation-completion`; nothing pushed, no PR, migration
-  `20261224120000_project_evaluation_and_completion` not applied to any hosted database. Evidence, results and
+  `20261224120000_project_evaluation_and_completion` pending on Development per the handoff. Local verification covers cross-term graduation restrictions and the completed-project dialog. Evidence, results and
   limitations: [reports/MILESTONE_7_EVIDENCE.md](./reports/MILESTONE_7_EVIDENCE.md); decisions D-033 to D-035.
 - **Milestone 0: COMPLETED** (approved by the owner on 2026-12-13).
 - PR #1 (branch `feat/milestone-0-health-check`, 9 commits) was squash-merged into `main` as commit
