@@ -1,6 +1,6 @@
 # Frontend authentication foundation (S6-A)
 
-Non-visual layer; the login UI, change-password UI and route guards are S6-B.
+Non-visual layer; the UI layer is described at the end (S6-B).
 
 ## Files
 
@@ -41,6 +41,13 @@ Error body: `{statusCode, error, message, path, timestamp, code?, details?}`. `c
 - A transient network error during refresh signs the user out.
 - Web-to-API Preview connectivity (Deployment Protection) is unresolved and unverified.
 
-## S6-B prerequisites
+## S6-B: UI layer (see D-019)
 
-Login and change-password forms, route guards, role-aware navigation, a React hook/provider over `authSession`, UI dependencies (MUI, React Router, React Hook Form, Zod) requiring approval, and hosted Web-to-API connectivity.
+- `AuthProvider.tsx`, `authContext.ts` (`useAuth`, no tokens), `LoginPage.tsx`, `ChangePasswordPage.tsx`, `authSchemas.ts`, `authMessages.ts`, `roles.ts` (routes, role homes, `safeReturnPath`).
+- `src/app/`: `AppRoutes.tsx`, `routeGuards.tsx`, `AppShell.tsx`, `pages.tsx`, `theme.ts`; UI tests in `AppRoutes.spec.tsx` (jsdom, fake API with the real session manager).
+- Routes: `/login`, `/change-password`, `/platform`, `/university`, `/lecturer`, `/student`, `/forbidden`, `/status`, not-found.
+- Local run with synthetic data: `npm test` uses mocked APIs. For a browser run, `npm run dev` needs a disposable local API with a disposable database; never use hosted or real credentials.
+
+## S6-C prerequisites
+
+Vercel SPA rewrite for deep links, hosted Web-to-API Preview connectivity (Deployment Protection), optional code splitting.

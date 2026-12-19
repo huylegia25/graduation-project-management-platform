@@ -479,9 +479,16 @@ Milestone 2 is the next milestone and has NOT STARTED.
 - Hosted authentication checks (owner, manual, Preview): **11/11 passed** - initial login, identity (`me`), mandatory password change, old access and refresh tokens invalidated after the change, login with the new password, requirement cleared, refresh rotation, logout, post-logout token invalidation. Together with the earlier 12/12 API smoke tests, **S5 is COMPLETED**.
 - Still unresolved (unchanged): Web-to-API Preview connectivity (Deployment Protection suspected, not verified), hosted scrypt/Supavisor verification, WAF/rate limiting, Production database and `AUTH_JWT_*`, purge job, OQ-014.
 
-### Milestone 2, S6-A: frontend authentication foundation (IN PROGRESS; local only)
+### Milestone 2, S6-A: frontend authentication foundation (COMPLETED locally; not pushed)
 
-- S6 (frontend authentication) is in progress. S6-A is the non-visual foundation (typed client, in-memory session, tests); S6-B (login UI, change-password UI, route guards) has not started. See [the auth feature README](../apps/web/src/features/auth/README.md) and D-018. Local only: 38 Vitest tests, lint and build passed (agent-run); not pushed or deployed.
+- S6-A is the non-visual foundation (typed client, in-memory session, tests); hardening commit `12e0342`. See [the auth feature README](../apps/web/src/features/auth/README.md) and D-018. Local only; not pushed or deployed.
+
+### Milestone 2, S6-B: frontend authentication UI, protected routes and shell (IMPLEMENTED locally; not pushed)
+
+- Added login page, mandatory and voluntary change-password page, `AuthProvider` over the `authSession` singleton, route guards, MUI application shell and basic role landing pages (D-019). Routes: `/login`, `/change-password`, `/platform`, `/university`, `/lecturer`, `/student`, `/forbidden`, `/status` (public, unchanged), `/` (redirect), not-found.
+- Dependencies (owner-approved): MUI 9, Emotion, React Router 8, React Hook Form, Zod 4, `@hookform/resolvers`; dev: React Testing Library, `@testing-library/dom`, `user-event`, jsdom. `@testing-library/jest-dom` was NOT installed (peer `vitest >=5`; Vitest was not upgraded). `npm audit` and `npm audit --omit=dev`: 0 vulnerabilities.
+- Agent-run checks: 115 Vitest tests (68 S6-A Node tests + 47 jsdom UI tests), ESLint and `npm run build` passed.
+- Known limitations: Vercel deep-link refresh (for example `/login`) needs an SPA rewrite in `apps/web/vercel.json` (not changed; S6-C prerequisite); reload signs the user out; bundle is about 656 kB (a code-split is not done yet); not verified against hosted Preview; Web-to-API Preview connectivity remains unresolved (Deployment Protection suspected, not verified). Landing pages are placeholders without business data.
 
 ## Blockers and open items
 
