@@ -396,7 +396,7 @@ function RegistrationDialog({ id, role, onClose, onChanged }: DetailProps) {
                 </Stack>
               </Box>
 
-              {role === 'STUDENT' && detail.status === 'REVISION_REQUESTED' && (
+              {role === 'STUDENT' && detail.canWithdraw && detail.status === 'REVISION_REQUESTED' && (
                 <Stack spacing={2} component="section" aria-label="Resubmit">
                   <Typography variant="subtitle2">Revise and resubmit</Typography>
                   <TextField label="Topic title" value={title} onChange={(e) => setTitle(e.target.value)} slotProps={{ htmlInput: { maxLength: 255 } }} />

@@ -35,6 +35,11 @@ const documents = {
   enabled: true,
   settings: { allowedFileTypes: ['PDF'], maxFileSizeMiB: 1 },
 };
+const topic = {
+  key: 'TOPIC_REGISTRATION',
+  enabled: true,
+  settings: { lecturerApprovalRequired: true, requireLecturerPreference: true },
+};
 const completion = (
   requireStudentConfirmation: boolean,
   requireSupervisorConfirmation: boolean,
@@ -100,11 +105,7 @@ describe('Milestone 7 evaluation and completion (disposable PostgreSQL)', () => 
     return { id: seeded.id, token: res.body.accessToken as string };
   };
   const student = () => actor('STUDENT', uniA, `student-${++counter}`);
-  const newProject = async (
-    components: object[],
-    students: Actor[],
-    supervisor = lecturerA,
-  ) => {
+  const newTerm = async (components: object[]) => {
     const { rows } = await sql.query<{ id: string }>(
       `INSERT INTO academic_terms (university_id, code, name, start_date, end_date, status, updated_at)
        VALUES ($1, $2, $2, '2026-09-01', '2027-01-15', 'ACTIVE'::term_status, now()) RETURNING id`,
@@ -118,8 +119,16 @@ describe('Milestone 7 evaluation and completion (disposable PostgreSQL)', () => 
     expect((await call('post', `${draft}/publish`, adminA.token)).status).toBe(
       200,
     );
+    return term;
+  };
+  const newProject = async (
+    components: object[],
+    students: Actor[],
+    supervisor = lecturerA,
+  ) => {
+    const termId = await newTerm(components);
     const res = await call('post', '/projects', adminA.token, {
-      termId: term,
+      termId,
       title: `Project ${++counter}`,
       studentIds: students.map((s) => s.id),
       supervisorIds: [supervisor.id],
@@ -341,27 +350,180 @@ describe('Milestone 7 evaluation and completion (disposable PostgreSQL)', () => 
   it('turns every member of a completed group project into a graduated student', async () => {
     const [m1, m2, other] = [await student(), await student(), await student()];
     const group = await newProject([completion(false, false, false)], [m1, m2]);
+    const active = await newProject(
+      [progress, documents, completion(true, false, false)],
+      [m1, m2],
+    );
+    await approveActivities(active, m1);
+    expect((await evaluate(active)).status).toBe(201);
+
+    const topicTerm = await newTerm([topic]);
+    const registration = {
+      termId: topicTerm,
+      title: 'Group topic',
+      description: 'Proposed description',
+      preferredLecturerId: lecturerA.id,
+    };
+    const submit = (s: Actor, memberStudentIds: string[] = []) =>
+      call('post', '/registrations', s.token, {
+        ...registration,
+        memberStudentIds,
+      });
+    const invited = await submit(other, [m1.id, m2.id]);
+    expect(invited.status).toBe(201);
+    const requestPath = `/registrations/${invited.body.id}`;
+    expect(
+      (
+        await call('post', `${requestPath}/respond`, m1.token, {
+          decision: 'CONFIRM',
+        })
+      ).status,
+    ).toBe(200);
+
+    const revisionTerm = await newTerm([topic]);
+    const draft = await call('post', '/registrations', m1.token, {
+      ...registration,
+      termId: revisionTerm,
+    });
+    expect(draft.status).toBe(201);
+    const draftPath = `/registrations/${draft.body.id}`;
+    expect(
+      (
+        await call('post', `${draftPath}/review`, lecturerA.token, {
+          decision: 'REQUEST_REVISION',
+          comment: 'Please refine',
+        })
+      ).status,
+    ).toBe(200);
+
+    const approvalTerm = await newTerm([topic]);
+    const pendingApproval = await call('post', '/registrations', other.token, {
+      ...registration,
+      termId: approvalTerm,
+      memberStudentIds: [m1.id],
+    });
+    expect(pendingApproval.status).toBe(201);
+    const approvalPath = `/registrations/${pendingApproval.body.id}`;
+    expect(
+      (
+        await call('post', `${approvalPath}/respond`, m1.token, {
+          decision: 'CONFIRM',
+        })
+      ).status,
+    ).toBe(200);
     expect((await complete(group)).status).toBe(200);
 
-    const next = await newProject([progress], [other]);
-    expect(next).toBeTruthy();
-    const { rows } = await sql.query<{ term_id: string }>(
-      `SELECT academic_term_id AS term_id FROM projects WHERE id = $1`,
-      [next],
-    );
-    for (const grad of [m1, m2]) {
-      const res = await call('post', '/projects', adminA.token, {
-        termId: rows[0].term_id,
-        title: 'Second project',
-        studentIds: [grad.id],
-        supervisorIds: [lecturerA.id],
-      });
+    const nextTopic = await newTerm([topic]);
+    const nextDirect = await newTerm([progress]);
+    const expectGraduated = async (response: ReturnType<typeof call>) => {
+      const res = await response;
       expect(res.status).toBe(409);
       expect(res.body.code).toBe('STUDENT_GRADUATED');
+    };
+    for (const grad of [m1, m2]) {
+      await expectGraduated(
+        call('post', '/projects', adminA.token, {
+          termId: nextDirect,
+          title: 'Second project',
+          studentIds: [other.id, grad.id],
+          supervisorIds: [lecturerA.id],
+        }),
+      );
+      await expectGraduated(
+        call('post', '/registrations', grad.token, {
+          ...registration,
+          termId: nextTopic,
+        }),
+      );
+      await expectGraduated(
+        call('post', `/projects/${active}/progress-reports`, grad.token, {
+          periodNumber: 1,
+          content: 'Another submission',
+        }),
+      );
+      await expectGraduated(
+        http()
+          .post(`/api/v1/projects/${active}/documents?filename=thesis.pdf`)
+          .set('Authorization', `Bearer ${grad.token}`)
+          .set('Content-Type', 'application/octet-stream')
+          .send(PDF),
+      );
+      await expectGraduated(confirm(active, grad.token));
+
+      expect((await call('get', '/auth/me', grad.token)).status).toBe(200);
+      expect(
+        (await call('get', `/projects/${group}`, grad.token)).body.status,
+      ).toBe('COMPLETED');
+      expect(
+        (await call('get', `/projects/${active}`, grad.token)).body.status,
+      ).toBe('IN_PROGRESS');
+      expect(
+        (await call('get', `/projects/${active}/completion`, grad.token)).body,
+      ).toMatchObject({
+        graduated: true,
+        canConfirm: false,
+        evaluation: { result: EVALUATION.result },
+      });
+      expect(
+        (await call('get', `/projects/${active}/progress-reports`, grad.token))
+          .body,
+      ).toMatchObject({
+        readOnly: true,
+        periods: expect.arrayContaining([
+          expect.objectContaining({ number: 1, canSubmit: false }),
+        ]),
+      });
+      const doc = await call(
+        'get',
+        `/projects/${active}/documents`,
+        grad.token,
+      );
+      expect(doc.body).toMatchObject({
+        readOnly: true,
+        canUpload: false,
+        documents: [expect.any(Object)],
+      });
+      expect(
+        (
+          await call(
+            'get',
+            `/projects/${active}/documents/${doc.body.documents[0].id}/download`,
+            grad.token,
+          )
+        ).status,
+      ).toBe(200);
     }
-    // Graduated accounts stay active and can still read their project.
-    expect(
-      (await call('get', `/projects/${group}/completion`, m1.token)).status,
-    ).toBe(200);
+    expect((await call('get', requestPath, m2.token)).body.canRespond).toBe(
+      false,
+    );
+    for (const decision of ['CONFIRM', 'DECLINE']) {
+      await expectGraduated(
+        call('post', `${requestPath}/respond`, m2.token, { decision }),
+      );
+    }
+    expect((await call('get', draftPath, m1.token)).body.canWithdraw).toBe(
+      false,
+    );
+    await expectGraduated(
+      call('post', `${draftPath}/resubmit`, m1.token, {
+        title: 'Refined',
+        description: 'Refined description',
+      }),
+    );
+    await expectGraduated(call('post', `${draftPath}/withdraw`, m1.token, {}));
+
+    // Staff approval must recheck a previously confirmed member who subsequently graduated.
+    await expectGraduated(
+      call('post', `${approvalPath}/review`, lecturerA.token, {
+        decision: 'APPROVE',
+      }),
+    );
+    await expectGraduated(
+      call('post', '/registrations', other.token, {
+        ...registration,
+        termId: nextTopic,
+        memberStudentIds: [m1.id],
+      }),
+    );
   });
 });

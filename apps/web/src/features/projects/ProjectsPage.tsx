@@ -147,8 +147,16 @@ function ProjectDialog({
                 )}
               </Box>
               <ProjectActivities
+                key={detail.status}
                 projectId={detail.id}
                 enabledKeys={(snapshot?.components ?? []).filter((c) => c.enabled).map((c) => c.key)}
+                onChanged={() => {
+                  setDetail((previous) =>
+                    previous ? { ...previous, status: 'COMPLETED', canCancel: false } : previous,
+                  )
+                  setTick((v) => v + 1)
+                  onChanged()
+                }}
               />
             </>
           )}
@@ -162,7 +170,7 @@ function ProjectDialog({
         )}
         <Button onClick={onClose}>Close</Button>
       </DialogActions>
-      {confirming && (
+      {confirming && detail?.canCancel && (
         <Dialog open onClose={busy ? undefined : () => setConfirming(false)} maxWidth="sm" fullWidth>
           <DialogTitle>Cancel this project?</DialogTitle>
           <DialogContent>

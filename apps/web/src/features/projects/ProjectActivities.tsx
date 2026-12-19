@@ -321,7 +321,13 @@ function DocumentsPanel({ projectId }: { projectId: string }) {
   )
 }
 
-function CompletionPanel({ projectId }: { projectId: string }) {
+function CompletionPanel({
+  projectId,
+  onChanged,
+}: {
+  projectId: string;
+  onChanged?: () => void;
+}) {
   const [data, setData] = useState<CompletionRecord | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -355,7 +361,9 @@ function CompletionPanel({ projectId }: { projectId: string }) {
           res as Parameters<typeof describeProjectFailure>[0],
         ),
       );
-    else after?.();
+    else {
+      after?.();
+    }
     setTick((v) => v + 1);
   };
   const evaluationInvalid = !defenseDate || !result.trim();
@@ -368,6 +376,12 @@ function CompletionPanel({ projectId }: { projectId: string }) {
         {error && <Alert severity="error">{error}</Alert>}
         {actionError && <Alert severity="error">{actionError}</Alert>}
         {!data && !error && <CircularProgress aria-label="Loading" />}
+        {data?.graduated && !data.readOnly && (
+          <Alert severity="info">
+            You already completed a graduation project. This project is
+            read-only for you: new submissions and confirmations are disabled.
+          </Alert>
+        )}
         {data && (
           <>
             {data.completedAt && (
@@ -496,7 +510,10 @@ function CompletionPanel({ projectId }: { projectId: string }) {
                   color="success"
                   disabled={busy}
                   onClick={() =>
-                    void run(() => activitiesApi.completeProject(projectId))
+                    void run(
+                      () => activitiesApi.completeProject(projectId),
+                      onChanged,
+                    )
                   }
                 >
                   Complete project
@@ -513,9 +530,11 @@ function CompletionPanel({ projectId }: { projectId: string }) {
 export function ProjectActivities({
   projectId,
   enabledKeys,
+  onChanged,
 }: {
   projectId: string
   enabledKeys: string[]
+  onChanged?: () => void
 }) {
   const progress = enabledKeys.includes('PROGRESS_REPORTING')
   const documents = enabledKeys.includes('FINAL_DOCUMENT_SUBMISSION')
@@ -523,7 +542,7 @@ export function ProjectActivities({
     <Stack spacing={2} divider={<Divider flexItem />}>
       {progress && <ProgressPanel projectId={projectId} />}
       {documents && <DocumentsPanel projectId={projectId} />}
-      <CompletionPanel projectId={projectId} />
+      <CompletionPanel projectId={projectId} onChanged={onChanged} />
     </Stack>
   )
 }

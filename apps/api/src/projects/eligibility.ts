@@ -36,19 +36,11 @@ export async function graduatedStudentIds(
   return new Set(rows.map((r) => r.studentId));
 }
 
-/**
- * Single eligibility check for starting a graduation project (registration submit,
- * resubmit, approval and direct creation). Rows of the students are locked in id order so
- * concurrent operations on the same students are serialized. Every id must be an active
- * student of the tenant (otherwise 404, ids are never trusted).
- */
-export async function assertStudentsEligible(
+export async function lockEligibleStudents(
   client: Client,
   tenant: TenantContext,
   studentIds: readonly string[],
-  termId: string,
-  options: { excludeRequestId?: string } = {},
-): Promise<void> {
+): Promise<string[]> {
   const ids = [...new Set(studentIds)].sort();
   const locked = await client.$queryRaw<{ id: string }[]>`
     SELECT "id" FROM "users"
@@ -62,6 +54,23 @@ export async function assertStudentsEligible(
   if ((await graduatedStudentIds(client, ids)).size > 0) {
     throw new CodedConflictException(ERROR_CODES.STUDENT_GRADUATED);
   }
+  return ids;
+}
+
+/**
+ * Single eligibility check for starting a graduation project (registration submit,
+ * resubmit, approval and direct creation). Rows of the students are locked in id order so
+ * concurrent operations on the same students are serialized. Every id must be an active
+ * student of the tenant (otherwise 404, ids are never trusted).
+ */
+export async function assertStudentsEligible(
+  client: Client,
+  tenant: TenantContext,
+  studentIds: readonly string[],
+  termId: string,
+  options: { excludeRequestId?: string } = {},
+): Promise<void> {
+  const ids = await lockEligibleStudents(client, tenant, studentIds);
   const project = await client.projectStudent.findFirst({
     where: {
       studentId: { in: ids },

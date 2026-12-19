@@ -12,7 +12,11 @@ import {
   type Requirement,
 } from './completion-rules.js';
 import type { RecordEvaluationDto } from './dto/activities.dto.js';
-import { isTerminalProject } from './eligibility.js';
+import {
+  graduatedStudentIds,
+  isTerminalProject,
+  lockEligibleStudents,
+} from './eligibility.js';
 import type { Client } from './project-workflow.js';
 
 /** Roles that may record evaluations and complete projects (provisional policy, OQ-012). */
@@ -47,6 +51,8 @@ export interface CompletionView {
   canEvaluate: boolean;
   canConfirm: boolean;
   canComplete: boolean;
+  /** The calling student has already graduated (completed another project). */
+  graduated: boolean;
 }
 
 const evaluationInclude = {
@@ -137,6 +143,9 @@ export class ProjectCompletionService {
       await this.database.getClient().$transaction(async (tx) => {
         await this.assertEditable(tx, actor, projectId);
         await lockProject(tx, actor, projectId);
+        if (actor.role === 'STUDENT') {
+          await lockEligibleStudents(tx, actor.tenant, [actor.userId]);
+        }
         const view = await this.state(tx, actor, projectId);
         const required =
           actor.role === 'STUDENT'
@@ -325,6 +334,9 @@ export class ProjectCompletionService {
       confirmedUserIds: new Set(confirmedAt.keys()),
     });
     const terminal = isTerminalProject(project.status);
+    const graduated =
+      actor.role === 'STUDENT' &&
+      (await graduatedStudentIds(client, [actor.userId])).size > 0;
     const editable = !terminal && project.term.status !== 'CLOSED';
     const history = project.evaluations.map(toEvaluation);
     const mine =
@@ -360,8 +372,12 @@ export class ProjectCompletionService {
       ],
       canEvaluate: editable && actor.role === EVALUATOR_ROLE,
       canConfirm:
-        editable && mine && confirmedAt.get(actor.userId) === undefined,
+        editable &&
+        !graduated &&
+        mine &&
+        confirmedAt.get(actor.userId) === undefined,
       canComplete: editable && actor.role === COMPLETION_ROLE,
+      graduated,
     };
   }
 }

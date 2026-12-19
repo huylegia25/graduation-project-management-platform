@@ -11,6 +11,7 @@ import { Prisma } from '../generated/prisma/client.js';
 import type { Actor } from '../authorization/index.js';
 import { CodedConflictException, ERROR_CODES } from '../common/error-codes.js';
 import { DatabaseService } from '../database/database.service.js';
+import { lockEligibleStudents } from './eligibility.js';
 import {
   assertMutable,
   FINAL_DOCUMENT_SUBMISSION,
@@ -265,6 +266,7 @@ export class ProjectDocumentsService {
         );
         assertMutable(fresh);
         await lockProject(tx, actor, projectId);
+        await lockEligibleStudents(tx, actor.tenant, [actor.userId]);
         const latest = await tx.projectDocument.findFirst({
           where: { projectId },
           orderBy: { versionNumber: 'desc' },

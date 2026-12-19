@@ -95,6 +95,7 @@ export interface CompletionRecord {
   canEvaluate: boolean
   canConfirm: boolean
   canComplete: boolean
+  graduated: boolean
 }
 
 const base = (projectId: string) => `/projects/${projectId}`

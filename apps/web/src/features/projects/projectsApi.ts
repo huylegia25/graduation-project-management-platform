@@ -137,7 +137,7 @@ const CODE_TEXT: Record<string, string> = {
   REGISTRATION_NOT_WITHDRAWABLE: 'This registration can no longer be withdrawn. Reload the list.',
   MEMBER_RESPONSE_NOT_ALLOWED: 'You cannot respond to this registration at the moment.',
   MEMBERS_NOT_CONFIRMED: 'Every group member must confirm participation before approval.',
-  STUDENT_GRADUATED: 'A student who already completed a graduation project cannot register for another.',
+  STUDENT_GRADUATED: 'A student who already completed a graduation project cannot start or progress another one (history stays readable).',
   PROJECT_NOT_CANCELLABLE: 'This project is already completed or cancelled and cannot be cancelled.',
   PROJECT_READ_ONLY: 'This project is read-only.',
   COMPONENT_DISABLED: 'This activity is not enabled in the workflow of this project.',
