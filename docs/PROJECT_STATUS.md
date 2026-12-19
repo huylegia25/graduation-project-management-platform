@@ -1,6 +1,6 @@
 ﻿# Project Status
 
-Last updated: 2026-12-19 (Milestone 2 implementation COMPLETE, pending final merge and Production verification; Milestone 3 NOT STARTED)
+Last updated: 2026-12-19 (Milestone 2 COMPLETED, merged as `892fd72`; Milestone 3 NOT STARTED)
 
 ## Summary
 
@@ -11,11 +11,12 @@ Last updated: 2026-12-19 (Milestone 2 implementation COMPLETE, pending final mer
 - **Milestone 1 (backend foundation and database): COMPLETED.** PR #3 (branch `feat/milestone-1-backend-foundation`)
   was squash-merged into `main` as `a0e51f8`; S1-S7 are completed, Preview-verified and Production-verified by the
   owner. The feature branch has not been deleted. See "Milestone 1" below.
-- **Milestone 2 (authentication and tenant authorization): IMPLEMENTATION COMPLETE (S0-S7-C), pending final merge
-  and Production verification.** Draft PR #5 on branch `feat/milestone-2-authentication`; Production uses Option A
-  (no database, authentication intentionally unavailable, D-020). **Milestone 3 has NOT STARTED.** Historical
-  stage notes below (S0-S6) are kept as written and may say "in progress"; S7-B/S7-C sections are authoritative.
-  Original summary of the early stages follows. S0 (compatibility validation of `@nestjs/authentication@1.0.0`) accepted by the
+- **Milestone 2 (authentication and tenant authorization): COMPLETED.** PR #5 (branch
+  `feat/milestone-2-authentication`, 19 commits) was squash-merged into `main` as `892fd72` on 2026-12-19T03:21:01Z
+  (UTC). The feature branch has not been deleted. See "Milestone 2 closure" below. Production runs Option A (no
+  database, authentication intentionally unavailable, D-020). **Milestone 3 has NOT STARTED.** Historical
+  stage notes below (S0-S7-C) are kept as written and may say "in progress" or "pending merge"; the closure section is
+  authoritative. Original summary of the early stages follows. S0 (compatibility validation of `@nestjs/authentication@1.0.0`) accepted by the
   owner; decisions in [DECISIONS.md](./DECISIONS.md) D-013 and D-014. **S1 (dependency and configuration)** is
   committed (`e3174b0`), pushed, and in Draft PR #5 (both Vercel Preview deployments succeeded). **S2-A
     (authentication schema) COMPLETED** (`23aad46`) and **S2-B (hosted Development migration) COMPLETED**:
@@ -685,6 +686,23 @@ The flag is read at build time, so changing it requires a redeploy of the Produc
 **Post-merge smoke test (Production):** API `GET /` 200; `/api/v1/health` 200; `/api/v1/health/db` 503 `{"status":"disabled"}`; `/api/v1/docs` and `/docs-json` 404; `POST /api/v1/auth/login` with a made-up body returns a sanitized 503 (no database detail); `GET /api/v1/auth/me` without a token 401; preflight from the Production web origin allowed and from another origin without allow-origin. Web: `/` and `/status` load; direct navigation and hard reload of `/login` shows "Sign in unavailable"; `/platform` redirects to `/login`; JS/CSS assets 200; Status page shows Database health as intentionally unavailable. Do not use real credentials.
 
 **Rollback:** in Vercel, instantly roll back each Production project to the previous Production deployment (merge base `62a246a`). No database change is involved, so there is no data rollback. If only the web notice is wrong, correct `VITE_AUTH_ENABLED` and redeploy the web project.
+
+### Milestone 2 closure (COMPLETED)
+
+**Evidence, by source.**
+- Independently verified by the agent via GitHub: PR #5 is `merged` (not draft) by the repository owner at 2026-12-19T03:21:01Z; squash commit `892fd725ac55dc68fef040806b24753fe9ba130f` (message `feat: complete Milestone 2 authentication and tenant authorization (#5)`) is the head of `origin/main`, whose parent is `62a246a`; the PR head `d74e767` had both Vercel Preview checks successful before merge. Local `main` was fast-forwarded to `892fd72`; `infra/` remains untracked.
+- Agent-executed test counts (last full runs, before merge, source unchanged afterwards for the backend): API unit 163, e2e 23, database integration 140 (disposable embedded PostgreSQL only); web 122 tests, ESLint, `tsc -b` and build passed. These were NOT rerun during closure.
+- Owner-confirmed (not independently verified by the agent): the Production deployments of `892fd72` and all required Production smoke tests (checklist in S7-C above) passed under Option A. The agent did not query Production and did not read Vercel Production deployment states; no Production result is claimed beyond the owner's confirmation.
+
+**Preserved configuration and decisions:** Production Option A (no database; independent Production `AUTH_JWT_SECRET`, `AUTH_JWT_ISSUER`, `AUTH_JWT_AUDIENCE`; web `VITE_AUTH_ENABLED=false`; Swagger and `/health/db` disabled; Preview Deployment Protection on). The first Platform Admin exists only on Supabase Development. Migration `20261216120000_create_authentication_tables` is applied to Development only.
+
+**Still open or deferred (unchanged):** OQ-003 (Production database), OQ-005 (Preview protection vs cross-origin calls, accepted), OQ-014 (`effect` via Prisma, accepted temporarily; deployed bundle contents unverified), OQ-020, OQ-022 (WAF rate limiting), OQ-023 (token cleanup), OQ-024 (cosmetic 503 label), hosted Supavisor/scrypt timing, hosted Web-to-API Preview authentication, reload signs the user out, business-rule questions OQ-009 onward.
+
+**Milestone 3 handoff (university and academic administration; NOT STARTED).**
+- Architecture: modular-monolith NestJS 12 ESM API (`apps/api/src`), Prisma 7 via `DatabaseService` (lazy client, pooled runtime URL, strict TLS), React 19 + MUI + React Router + RHF/Zod web app (`apps/web/src`). Schema so far: `universities`, `users`, `auth_session_families`, `auth_refresh_tokens`, plus the workflow component catalog; new migrations go through Prisma, applied to Development first, never automatically on deploy.
+- Reusable: global `AuthenticationGuard` then deny-by-default `AuthorizationGuard` with role and tenant decorators (`src/authorization`); `/api/v1/auth/*`; `AuthRepository`/`PasswordService` (exported for user creation with the approved password policy); validation pipe and sanitized exception filter; Swagger gating; web `authSession`, `AuthProvider`, route guards, `AppShell`, shared `http.ts`; disposable local integration environment (`npm run local:integration` in `apps/api`) and the embedded-PostgreSQL integration harness; bootstrap CLI for the first Platform Admin.
+- Constraints: derive `universityId` only from the authenticated user, never from the client; every Milestone 3 endpoint must declare roles and have a cross-tenant denial test; PLATFORM_ADMIN has no university; deactivate rather than delete users; password policy NFKC 15-128 and `mustChangePassword` flow already exist (reuse for created accounts); no public registration; Production has no database, so Milestone 3 features are Development/Preview/local only until OQ-003; keep Node 24, ESM `.js` imports and `void bootstrap()`.
+- Delivery priority (owner): finish essential functionality efficiently, avoid unnecessary hardening and low-value optimization, and collect implementation evidence, diagrams, screenshots and technical content for the graduation Final Report as work proceeds.
 
 ## Blockers and open items
 
