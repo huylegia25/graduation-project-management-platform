@@ -1,31 +1,6 @@
 import { Link as RouterLink } from 'react-router'
-import { Box, Button, Paper, Stack, Typography } from '@mui/material'
-import { useAuth } from '../features/auth/authContext'
-import { ROLE_LABEL } from '../features/auth/roles'
+import { Box, Button, Stack, Typography } from '@mui/material'
 import { useHomePath } from './useHomePath'
-
-export function RoleLandingPage() {
-  const { state } = useAuth()
-  if (state.status === 'anonymous') return null
-  const { user } = state
-  return (
-    <Stack spacing={2}>
-      <Typography variant="h1" component="h1">
-        {ROLE_LABEL[user.role]}
-      </Typography>
-      <Paper variant="outlined" sx={{ p: 3 }}>
-        <Typography>
-          Signed in as <strong>{user.fullName}</strong> ({user.email}).
-        </Typography>
-        <Typography color="text.secondary" sx={{ mt: 1 }}>
-          {user.role === 'PLATFORM_ADMIN'
-            ? 'Use the navigation menu to open the management pages for your role.'
-            : 'Use the navigation menu to open registrations and projects.'}
-        </Typography>
-      </Paper>
-    </Stack>
-  )
-}
 
 export function ForbiddenPage() {
   const home = useHomePath()

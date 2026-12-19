@@ -181,5 +181,24 @@ Diagram: [../reports/MILESTONE_6_EVIDENCE.md](../reports/MILESTONE_6_EVIDENCE.md
 
 ## Milestone 7 addition: evaluation and completion
 
-Diagram: [../reports/MILESTONE_7_EVIDENCE.md](../reports/MILESTONE_7_EVIDENCE.md#4-database-design). Migration `20261224120000_project_evaluation_and_completion` adds `projects.completed_at` / `completed_by`, `project_evaluations`, `project_completion_confirmations` and `audit_logs`. Not applied to any hosted database.
+Diagram: [Milestone 7 evidence](../reports/MILESTONE_7_EVIDENCE.md#4-database-design). Migration `20261224120000_project_evaluation_and_completion` adds `projects.completed_at` / `completed_by`, `project_evaluations`, `project_completion_confirmations` and `audit_logs`. Applied to Supabase Development.
+
+## Milestone 8 addition — notifications
+
+```mermaid
+erDiagram
+  users ||--o{ notifications : receives
+  notifications {
+    uuid id PK
+    uuid university_id FK
+    uuid recipient_id FK
+    varchar subject
+    varchar message
+    timestamptz created_at
+    timestamptz read_at
+  }
 ```
+
+Migration `20261225120000_create_notifications` uses a composite FK
+`(recipient_id, university_id) → users(id, university_id)`. The index covers recipient-scoped
+inbox ordering. See [Milestone 8 evidence](../reports/MILESTONE_8_EVIDENCE.md).

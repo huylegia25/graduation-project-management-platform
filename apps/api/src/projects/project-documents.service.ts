@@ -20,6 +20,7 @@ import {
   lockProject,
   type ActivityContext,
 } from './activity-context.js';
+import { notifyProject } from './notify.js';
 import {
   DOCUMENT_STORAGE,
   environmentUploadLimitMiB,
@@ -381,6 +382,14 @@ export class ProjectDocumentsService {
         where: { id: documentId },
         data: { status: approved ? 'APPROVED' : 'REVISION_REQUESTED' },
       });
+      await notifyProject(
+        tx,
+        actor,
+        projectId,
+        approved
+          ? 'Final document approved.'
+          : 'Final document revision requested.',
+      );
       return ctx;
     });
     const row = await client.projectDocument.findUniqueOrThrow({

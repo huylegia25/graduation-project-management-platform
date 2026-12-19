@@ -36,6 +36,7 @@ import {
   topicRules,
   type Client,
 } from './project-workflow.js';
+import { notify } from './notify.js';
 
 export interface Paged<T> {
   items: T[];
@@ -411,6 +412,13 @@ export class RegistrationsService {
             academicTermId: dto.termId,
           })),
         });
+        await notify(
+          tx,
+          actor,
+          memberIds,
+          dto.title,
+          'You were invited to join a topic registration.',
+        );
         return created.id;
       });
       return await this.get(actor, id);
@@ -529,6 +537,7 @@ export class RegistrationsService {
         await assertTermOpen(tx, tenant, row.academicTermId);
 
         if (dto.decision !== 'APPROVE') {
+          const rejected = dto.decision === 'REJECT';
           await tx.registrationRequest.update({
             where: { id },
             data: {
@@ -546,6 +555,17 @@ export class RegistrationsService {
               },
             },
           });
+          await notify(
+            tx,
+            actor,
+            row.members
+              .filter((member) => member.isActive)
+              .map((member) => member.studentId),
+            row.title,
+            rejected
+              ? 'Topic registration rejected.'
+              : 'Topic registration revision requested.',
+          );
           return;
         }
 
@@ -606,6 +626,13 @@ export class RegistrationsService {
             },
           },
         });
+        await notify(
+          tx,
+          actor,
+          [...studentIds, supervisorId],
+          row.title,
+          'Topic registration approved and project created.',
+        );
       });
       return await this.get(actor, id);
     } catch (error) {
@@ -644,6 +671,15 @@ export class RegistrationsService {
             },
           },
         });
+        await notify(
+          tx,
+          actor,
+          row.members
+            .filter((member) => member.isActive)
+            .map((member) => member.studentId),
+          row.title,
+          'Topic registration withdrawn.',
+        );
       });
       return await this.get(actor, id);
     } catch (error) {

@@ -52,7 +52,7 @@ Unresolved decisions. Do not implement irreversible choices for these without ap
 - **OQ-017 (ACCEPTED by owner, 2026-12-19)**: UTC+07:00 timezone; the first period starts from project snapshot creation. Remaining details: fixed UTC+07:00 calendar; period 1 starts on the local date of the snapshot creation; periods are 7 (WEEKLY) or 14 (BIWEEKLY) days; due at the end of the last day in the period whose ISO weekday equals `dueDayOfWeek`; a late first submission is rejected unless `allowLateSubmission` (then flagged late); revisions are never flagged late; one report per period.
 - **OQ-018 (RESOLVED for Development)**: the 1 to 50 MiB snapshot setting is unchanged and existing snapshots are not modified. The effective upload limit is the smaller of the snapshot limit and the environment limit; hosted storage defaults to a temporary 3 MiB (Vercel request body limit). Future option: direct signed uploads to private storage for larger files.
 - **OQ-020 (adapter implemented, bucket pending)**: a Supabase Storage adapter (private bucket `project-documents`, backend-only service key) exists next to the local driver. The owner must create the Development bucket and set the Preview variables (README). Production storage is not configured. Document revision behavior accepted: a wrong upload cannot be replaced until the lecturer requests a revision.
-- **OQ-019** (ANSWERED for Milestone 7, D-033/D-034): completion rules follow the snapshot and both confirmations may be disabled together. COMPLETED is terminal. Other projects keep their status and University Admin handles cleanup. Notifications remain deferred.
+- **OQ-019** (ANSWERED for Milestone 7, D-033/D-034): completion rules follow the snapshot and both confirmations may be disabled together. COMPLETED is terminal. Other projects keep their status and University Admin handles cleanup. Personal in-app notifications are delivered in Milestone 8 (D-036).
 - **OQ-020** Whether Swagger UI on Preview needs protection beyond Vercel Deployment Protection (S5). Currently it is enabled on Preview only; Production and unknown environments are disabled.
 
 ## Authentication and deployment (Milestone 2, S7-B; classification in PROJECT_STATUS.md)
@@ -67,3 +67,8 @@ Unresolved decisions. Do not implement irreversible choices for these without ap
 - OQ-M4-1 (RESOLVED by owner): Project creation (Milestone 5) is blocked when the academic term has no published workflow configuration.
 - OQ-M4-2 (RESOLVED by owner, to implement in Milestone 5): a registration request pins the published configuration version at submission. On approval the project snapshot is copied from that pinned version, even if a newer version was published meanwhile (superseded versions stay readable because they are immutable). This is consistent with AGENTS.md sections 5 and 7A; the only nuance is that "only published configurations are applied" is read as "a configuration that was published", which includes a version since superseded.
 - OQ-M4-3 (RESOLVED by owner): Closed terms cannot be configured.
+
+## Milestone 8 hosted demo decisions
+
+- Approve reusing Supabase Development with a synthetic demo university, or select a separate demo project if physical isolation is needed.
+- Confirm who needs Preview access and whether the existing protection permits browser calls across the two Preview origins. Choose any necessary Preview-only access changes before deploying. See [Demo guide](./reports/DEMO_GUIDE.md).

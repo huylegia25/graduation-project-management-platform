@@ -9,8 +9,9 @@ import { TermsPage } from '../features/admin/TermsPage'
 import { TermWorkflowPage } from '../features/admin/TermWorkflowPage'
 import { ProjectsPage } from '../features/projects/ProjectsPage'
 import { RegistrationsPage } from '../features/projects/RegistrationsPage'
+import { DashboardPage } from '../features/dashboard/DashboardPage'
 import { AppShell } from './AppShell'
-import { ForbiddenPage, NotFoundPage, RoleLandingPage } from './pages'
+import { ForbiddenPage, NotFoundPage } from './pages'
 import { HomeRedirect, RequireActiveAccount, RequireAuth, RequireRole } from './routeGuards'
 
 /** Client-side guards are UX only; the API enforces authorization. */
@@ -27,7 +28,7 @@ export function AppRoutes() {
             <Route path={ROUTES.forbidden} element={<ForbiddenPage />} />
             {(Object.keys(ROLE_HOME) as (keyof typeof ROLE_HOME)[]).map((role) => (
               <Route key={role} element={<RequireRole role={role} />}>
-                <Route path={`${ROLE_HOME[role]}/*`} element={<RoleLandingPage />} />
+                <Route path={`${ROLE_HOME[role]}/*`} element={<DashboardPage />} />
                 {role === 'PLATFORM_ADMIN' && (
                   <Route path={ROUTES.platformUniversities} element={<UniversitiesPage />} />
                 )}

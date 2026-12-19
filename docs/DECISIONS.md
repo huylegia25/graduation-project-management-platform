@@ -401,3 +401,10 @@ SEED_EXPECTED_PROJECT_REF=<dev-project-ref> npm run db:bootstrap-admin:apply    
 ## D-035: Audit log (Milestone 7)
 
 - Minimal append-only `audit_logs` (tenant-scoped, composite FK) written in the same transaction for evaluation, confirmation, completion and project cancellation. No UI. Notifications stay deferred.
+
+## D-036 — Role dashboards and personal notifications
+
+- Dashboards use the totals returned by existing authorized resource lists. They use the same scope as the corresponding pages.
+- The inbox records group invitations, registration decisions and withdrawals, report and document review outcomes, and project cancellation and completion. Writes share the domain transaction. Notices contain the subject and outcome. Detailed feedback remains available in the authorized activity history.
+- Access uses the signed-in recipient and university. Marking a notification read is idempotent and changes only personal inbox state. The same behavior applies to graduated students.
+- The existing audit log owns the administrative and academic events specified by D-035. Audit browsing, push delivery, email and exports are outside this delivery.

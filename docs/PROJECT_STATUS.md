@@ -1,6 +1,6 @@
 ﻿# Project Status
 
-Last updated: 2026-12-19 (Milestone 6 COMPLETED, merged as `f0d1f1e`; Milestone 7 owner accepted locally, migration verified on Supabase Development)
+Last updated: 2026-12-19 (Milestone 8 Chrome verification and Development migration)
 
 ## Summary
 
@@ -12,14 +12,18 @@ Last updated: 2026-12-19 (Milestone 6 COMPLETED, merged as `f0d1f1e`; Milestone 
   `MILESTONE_6_EVIDENCE.md` before the follow-up; later runs were targeted and are recorded separately there (the
   509 Milestone 5 tests were not rerun individually). Limitation: the deployed Preview API upload path was not
   exercised.
-- **Milestone 7 (evaluation and completion): Development migration verified, awaiting Draft PR review.**
-  The owner accepted the local follow-up at `50e0d0a`. On `feature/milestone-7-evaluation-completion`,
-  the owner-authorized migration `20261224120000_project_evaluation_and_completion` was the sole pending migration and
-  applied to Supabase Development only (masked project `bmyr?dsbp`). All nine migration names and checksums match;
-  Prisma status is up to date and the schema diff is empty. Three new tables with RLS, 13 validated constraints,
-  four enabled triggers, two indexes and zero rows in the new tables were verified. Production stays on Option A.
-  The unchanged Windows Backspace unit test failed again in an isolated run.
+- **Milestone 7 (evaluation and completion): COMPLETED.** PR #12 was squash-merged as
+  `3dbbf3d32634336ac417682bbeff37f0a39541ea`. The agent verified the single-parent commit on `origin/main`
+  and fast-forwarded local `main`. The owner confirmed Production verification passed under Option A.
+  Both Vercel Preview deployment checks reported success on PR head `7a1c738` (GitHub commit statuses).
+  The owner captured seven screenshots from the Milestone 7 checklist.
+  Migration `20261224120000_project_evaluation_and_completion` succeeded on Supabase Development. The recorded
+  check found nine matching migrations and an empty schema diff. Test results below and in the evidence belong
+  to the recorded runs. A full suite rerun on the squash commit was outside that verification.
+  The unchanged Windows Backspace test failed again in an isolated Milestone 7 run.
   [Milestone 7 evidence and checklist](./reports/MILESTONE_7_EVIDENCE.md).
+- **Milestone 8 (dashboards, tests and documentation): implementation accepted locally, follow-up ready for Draft PR review.** Chrome verified four role dashboards, personal inbox read state and access denial, and the group project journey through private PDF download and the graduation restriction. With owner approval, `20261225120000_create_notifications` was applied to Supabase Development. All ten migrations and checksums match, Prisma reports no drift, and constraints, indexes and RLS were verified. The table contained zero rows after migration. Production is on Option A. Check the Draft PR for Vercel commit statuses and review the demo guide for public hosting decisions.
+  [Evidence](./reports/MILESTONE_8_EVIDENCE.md) · [Demo guide](./reports/DEMO_GUIDE.md).
 - **Milestone 0: COMPLETED** (approved by the owner on 2026-12-13).
 - PR #1 (branch `feat/milestone-0-health-check`, 9 commits) was squash-merged into `main` as commit
   `cdf2a53d39b4c1835c112486ef103070b8ed9179` (merged 2026-12-12T23:28:03Z UTC). PR #2 (docs) was squash-merged as
