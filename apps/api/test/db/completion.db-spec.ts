@@ -384,6 +384,34 @@ describe('Milestone 7 evaluation and completion (disposable PostgreSQL)', () => 
     ).toEqual([]);
   });
 
+  it('allows eligible completion when database round trips exceed the default transaction timeout', async () => {
+    const project = await newProject(
+      [completion(false, false, false)],
+      [await student()],
+    );
+    // Delay two separate statements. Each stays under the API's statement
+    // timeout while their combined time exceeds the Prisma transaction default.
+    await sql.query(`
+      CREATE FUNCTION delay_completion_statement() RETURNS trigger
+      LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(2.6); RETURN NULL; END; $$;
+      CREATE TRIGGER delay_completion_update AFTER UPDATE ON projects
+      FOR EACH STATEMENT EXECUTE FUNCTION delay_completion_statement();
+      CREATE TRIGGER delay_completion_notifications AFTER INSERT ON notifications
+      FOR EACH STATEMENT EXECUTE FUNCTION delay_completion_statement();
+    `);
+    try {
+      const result = await complete(project);
+      expect(result.status).toBe(200);
+      expect(result.body.projectStatus).toBe('COMPLETED');
+    } finally {
+      await sql.query(`
+        DROP TRIGGER delay_completion_notifications ON notifications;
+        DROP TRIGGER delay_completion_update ON projects;
+        DROP FUNCTION delay_completion_statement();
+      `);
+    }
+  });
+
   it('blocks completion until every snapshot requirement is met, then completes', async () => {
     const s = await student();
     const project = await newProject(
