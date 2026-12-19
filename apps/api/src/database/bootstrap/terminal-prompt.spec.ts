@@ -37,7 +37,7 @@ function renderScreen(raw: string): string[] {
   for (let i = 0; i < raw.length; i += 1) {
     const ch = raw[i];
     if (ch === '\u001b' && raw[i + 1] === '[') {
-      const match = /^\u001b\[(\d*)([A-Za-z])/.exec(raw.slice(i));
+      const match = /^.\[(\d*)([A-Za-z])/.exec(raw.slice(i));
       if (match) {
         const n = match[1] === '' ? undefined : Number(match[1]);
         const line = lines[lines.length - 1];
