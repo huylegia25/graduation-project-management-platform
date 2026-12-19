@@ -4,6 +4,7 @@ import { formatDateTime } from '../admin/adminHooks'
 import { describeProjectFailure } from './projectsApi'
 import {
   activitiesApi,
+  type CompletionRecord,
   type DocumentsRecord,
   type PeriodRecord,
   type ProgressRecord,
@@ -320,6 +321,194 @@ function DocumentsPanel({ projectId }: { projectId: string }) {
   )
 }
 
+function CompletionPanel({ projectId }: { projectId: string }) {
+  const [data, setData] = useState<CompletionRecord | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [tick, setTick] = useState(0);
+  const [defenseDate, setDefenseDate] = useState("");
+  const [result, setResult] = useState("");
+  const [comments, setComments] = useState("");
+  useEffect(() => {
+    let current = true;
+    void activitiesApi.completion(projectId).then((res) => {
+      if (!current) return;
+      if (res.ok) setData(res.data);
+      else setError(describeProjectFailure(res));
+    });
+    return () => {
+      current = false;
+    };
+  }, [projectId, tick]);
+  const run = async (
+    action: () => Promise<{ ok: boolean }>,
+    after?: () => void,
+  ) => {
+    setBusy(true);
+    setActionError(null);
+    const res = await action();
+    setBusy(false);
+    if (!res.ok)
+      setActionError(
+        describeProjectFailure(
+          res as Parameters<typeof describeProjectFailure>[0],
+        ),
+      );
+    else after?.();
+    setTick((v) => v + 1);
+  };
+  const evaluationInvalid = !defenseDate || !result.trim();
+  return (
+    <Box component="section" aria-label="Evaluation and completion">
+      <Typography variant="h3" component="h3" sx={{ fontSize: "1.1rem" }}>
+        Evaluation and completion
+      </Typography>
+      <Stack spacing={1} sx={{ mt: 1 }}>
+        {error && <Alert severity="error">{error}</Alert>}
+        {actionError && <Alert severity="error">{actionError}</Alert>}
+        {!data && !error && <CircularProgress aria-label="Loading" />}
+        {data && (
+          <>
+            {data.completedAt && (
+              <Alert severity="success">
+                Completed on {formatDateTime(data.completedAt)}
+                {data.completedBy ? ` by ${data.completedBy.fullName}` : ""}.
+              </Alert>
+            )}
+            <Typography variant="subtitle2">
+              Requirements from the project workflow
+            </Typography>
+            {data.requirements.length === 0 && (
+              <Typography variant="body2">
+                No extra requirements apply.
+              </Typography>
+            )}
+            {data.requirements.map((r) => (
+              <Stack
+                key={r.key}
+                direction="row"
+                spacing={1}
+                sx={{ alignItems: 'center' }}
+              >
+                <Chip
+                  size="small"
+                  label={r.met ? "Met" : "Not met"}
+                  color={r.met ? "success" : "warning"}
+                />
+                <Typography variant="body2">{r.detail}</Typography>
+              </Stack>
+            ))}
+            <Typography variant="subtitle2">Official evaluation</Typography>
+            {data.evaluation ? (
+              <Typography variant="body2">
+                Version {data.evaluation.versionNumber}:{" "}
+                {data.evaluation.result} (defense {data.evaluation.defenseDate},
+                recorded by {data.evaluation.recordedBy.fullName})
+                {data.evaluation.comments
+                  ? ` - ${data.evaluation.comments}`
+                  : ""}
+              </Typography>
+            ) : (
+              <Typography variant="body2">No evaluation recorded.</Typography>
+            )}
+            {data.evaluationHistory.length > 1 && (
+              <Typography variant="body2" color="text.secondary">
+                Earlier versions:{" "}
+                {data.evaluationHistory
+                  .slice(1)
+                  .map((e) => `v${e.versionNumber} ${e.result}`)
+                  .join("; ")}
+              </Typography>
+            )}
+            {data.canEvaluate && (
+              <Stack spacing={1}>
+                <TextField
+                  label="Defense date"
+                  type="date"
+                  value={defenseDate}
+                  onChange={(e) => setDefenseDate(e.target.value)}
+                  slotProps={{ inputLabel: { shrink: true } }}
+                />
+                <TextField
+                  label="Result"
+                  value={result}
+                  onChange={(e) => setResult(e.target.value)}
+                  slotProps={{ htmlInput: { maxLength: 100 } }}
+                />
+                <TextField
+                  label="Comments"
+                  value={comments}
+                  onChange={(e) => setComments(e.target.value)}
+                  multiline
+                  minRows={2}
+                  slotProps={{ htmlInput: { maxLength: 4000 } }}
+                />
+                <Box>
+                  <Button
+                    variant="outlined"
+                    disabled={busy || evaluationInvalid}
+                    onClick={() =>
+                      void run(
+                        () =>
+                          activitiesApi.recordEvaluation(projectId, {
+                            defenseDate,
+                            result: result.trim(),
+                            comments: comments.trim() || undefined,
+                          }),
+                        () => {
+                          setResult("");
+                          setComments("");
+                        },
+                      )
+                    }
+                  >
+                    Record evaluation
+                  </Button>
+                </Box>
+              </Stack>
+            )}
+            <Typography variant="subtitle2">Confirmations</Typography>
+            {data.confirmations.map((c) => (
+              <Typography key={c.userId} variant="body2">
+                {c.fullName} ({c.role === "STUDENT" ? "student" : "supervisor"}
+                ):{" "}
+                {c.confirmedAt
+                  ? `confirmed ${formatDateTime(c.confirmedAt)}`
+                  : "not confirmed"}
+              </Typography>
+            ))}
+            <Stack direction="row" spacing={1}>
+              {data.canConfirm && (
+                <Button
+                  variant="contained"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(() => activitiesApi.confirmCompletion(projectId))
+                  }
+                >
+                  Confirm completion
+                </Button>
+              )}
+              {data.canComplete && (
+                <Button
+                  variant="contained"
+                  color="success"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(() => activitiesApi.completeProject(projectId))
+                  }
+                >
+                  Complete project
+                </Button>
+              )}
+            </Stack>
+          </>
+        )}
+      </Stack>
+    </Box>
+  );
+}
 /** Activities enabled by the project's immutable workflow snapshot. */
 export function ProjectActivities({
   projectId,
@@ -330,11 +519,11 @@ export function ProjectActivities({
 }) {
   const progress = enabledKeys.includes('PROGRESS_REPORTING')
   const documents = enabledKeys.includes('FINAL_DOCUMENT_SUBMISSION')
-  if (!progress && !documents) return null
   return (
     <Stack spacing={2} divider={<Divider flexItem />}>
       {progress && <ProgressPanel projectId={projectId} />}
       {documents && <DocumentsPanel projectId={projectId} />}
+      <CompletionPanel projectId={projectId} />
     </Stack>
   )
 }

@@ -123,6 +123,9 @@ export const projectsApi = {
 }
 
 const CODE_TEXT: Record<string, string> = {
+  COMPLETION_REQUIREMENTS_NOT_MET: 'The completion requirements of this project are not all met yet.',
+  CONFIRMATION_NOT_REQUIRED: 'Confirmation is not required by this project workflow.',
+  CONFIRMATION_ALREADY_RECORDED: 'You have already confirmed completion.',
   WORKFLOW_NOT_PUBLISHED: 'No workflow configuration is published for this term yet.',
   TERM_CLOSED: 'This academic term is closed.',
   REGISTRATION_NOT_AVAILABLE: 'Online topic registration is not enabled for this term.',

@@ -284,7 +284,10 @@ describe('Milestone 7 evaluation and completion (disposable PostgreSQL)', () => 
       [project],
     );
     expect(audit.rows.map((r) => r.action)).toEqual(
-      expect.arrayContaining(['PROJECT_EVALUATION_RECORDED', 'PROJECT_COMPLETED']),
+      expect.arrayContaining([
+        'PROJECT_EVALUATION_RECORDED',
+        'PROJECT_COMPLETED',
+      ]),
     );
     // The completed status cannot be reverted, even by direct SQL.
     await expect(
