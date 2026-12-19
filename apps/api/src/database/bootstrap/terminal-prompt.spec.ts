@@ -27,7 +27,66 @@ function fakeTerminal(isTTY: boolean) {
   return { input, output, typed, text: () => chunks.join('') };
 }
 
+/**
+ * Minimal terminal screen: cursor-to-column (CSI n G), clear-to-end (CSI 0 J),
+ * CR/LF and printable characters. Enough to see what a user would see.
+ */
+function renderScreen(raw: string): string[] {
+  const lines = [''];
+  let col = 0;
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i];
+    if (ch === '\u001b' && raw[i + 1] === '[') {
+      const match = /^\u001b\[(\d*)([A-Za-z])/.exec(raw.slice(i));
+      if (match) {
+        const n = match[1] === '' ? undefined : Number(match[1]);
+        const line = lines[lines.length - 1];
+        if (match[2] === 'G') {
+          col = Math.max(0, (n ?? 1) - 1);
+        } else if (match[2] === 'J') {
+          lines[lines.length - 1] = line.slice(0, col);
+        }
+        i += match[0].length - 1;
+        continue;
+      }
+    }
+    if (ch === '\r') {
+      col = 0;
+    } else if (ch === '\n') {
+      lines.push('');
+      col = 0;
+    } else {
+      const line = lines[lines.length - 1].padEnd(col, ' ');
+      lines[lines.length - 1] = line.slice(0, col) + ch + line.slice(col + 1);
+      col += 1;
+    }
+  }
+  return lines;
+}
+
 describe('terminal prompt (synthetic keystrokes)', () => {
+  it('keeps the prompt text visible while waiting for input', async () => {
+    const t = fakeTerminal(true);
+    const prompt = createTerminalPrompt(t.input, t.output);
+    const email = prompt.ask('Platform Administrator email: ');
+    await t.typed('');
+    expect(renderScreen(t.text()).at(-1)?.trimEnd()).toBe(
+      'Platform Administrator email:',
+    );
+    await t.typed('ab');
+    expect(renderScreen(t.text()).at(-1)).toContain('email: ab');
+    await t.typed('\r');
+    await email;
+
+    const secret = prompt.askSecret('Initial password: ');
+    await t.typed('');
+    expect(renderScreen(t.text()).at(-1)?.trimEnd()).toBe('Initial password:');
+    await t.typed('hidden\r');
+    await secret;
+    expect(renderScreen(t.text()).join('\n')).not.toContain('hidden');
+    prompt.close();
+  });
+
   it('does not echo secrets, honours backspace, and ends on Enter', async () => {
     const t = fakeTerminal(true);
     const prompt = createTerminalPrompt(t.input, t.output);

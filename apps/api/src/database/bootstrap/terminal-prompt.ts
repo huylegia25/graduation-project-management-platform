@@ -49,10 +49,12 @@ export function createTerminalPrompt(
         reject(new BootstrapError('ABORTED', 'Input was cancelled.'));
         return;
       }
-      output.write(question);
-      muted = secret;
       abort = reject;
-      rl.question('', (answer) => {
+      // readline owns the prompt text: it redraws the line (cursor to column 1,
+      // clear to end) when a question starts, which would erase a prompt
+      // written separately and leave the user with a blank line. The mute
+      // starts only after the prompt was drawn, before any key is typed.
+      rl.question(question, (answer) => {
         muted = false;
         abort = null;
         if (secret) {
@@ -60,6 +62,7 @@ export function createTerminalPrompt(
         }
         resolve(answer);
       });
+      muted = secret;
     });
 
   return {
