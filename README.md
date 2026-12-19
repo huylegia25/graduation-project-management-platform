@@ -153,7 +153,8 @@ Preview deployments are created for feature branches; `main` is Production.
   `VITE_API_BASE_URL` (Web, Preview) and redeploy, because both are read at build or start time.
 - Preview URLs sit behind Vercel Deployment Protection, so scripted requests without a bypass receive a Vercel
   authentication page (OQ-005); verify Previews in a signed-in browser.
-- **Production** must not use Supabase Development credentials. In Milestone 1 it has no `DATABASE_URL`: the API
-  starts normally, `GET /api/v1/health/db` returns `503 {"status":"disabled"}`, and Swagger is off (OQ-003).
+- **Production** uses Option A with `DATABASE_URL` unset and Web `VITE_AUTH_ENABLED=false`. The owner confirmed
+  both M8 deployments succeeded. Functional hosted verification is pending. The [Production handover runbook](docs/reports/PRODUCTION_HANDOVER.md)
+  covers isolated Supabase setup, operator-only migrations and bootstrap, Vercel activation, smoke tests and rollback.
 - `apps/api/src/main.ts` must keep `void bootstrap()` (no top-level `await`).
 - Migrations are never run automatically on deployment.
