@@ -17,9 +17,16 @@ import { WorkflowConfigurationService } from '../workflow/workflow-configuration
 import type {
   RegistrationListQueryDto,
   ResubmitRegistrationDto,
+  RespondMembershipDto,
   ReviewRegistrationDto,
   SubmitRegistrationDto,
+  WithdrawRegistrationDto,
 } from './dto/projects.dto.js';
+import {
+  assertStudentsEligible,
+  graduatedStudentIds,
+  OPEN_REGISTRATION_STATUSES,
+} from './eligibility.js';
 import {
   assertActiveUser,
   assertTermOpen,
@@ -39,6 +46,10 @@ export interface Paged<T> {
 const include = {
   term: { select: { id: true, code: true, name: true, status: true } },
   student: { select: { id: true, fullName: true, email: true } },
+  members: {
+    orderBy: [{ createdAt: 'asc' as const }, { studentId: 'asc' as const }],
+    include: { student: { select: { id: true, fullName: true, email: true } } },
+  },
   preferredLecturer: { select: { id: true, fullName: true } },
   configuration: {
     select: {
@@ -54,10 +65,23 @@ const include = {
 
 type Row = Prisma.RegistrationRequestGetPayload<{ include: typeof include }>;
 
+export interface RegistrationMemberView {
+  id: string;
+  fullName: string;
+  email: string;
+  isRepresentative: boolean;
+  /** PENDING until the student responds; DECLINED members block approval. */
+  status: string;
+  respondedAt: Date | null;
+}
+
 export interface RegistrationView {
   id: string;
   term: { id: string; code: string; name: string; status: string };
+  /** The group representative (the submitting student). */
   student: { id: string; fullName: string; email: string };
+  members: RegistrationMemberView[];
+  allMembersConfirmed: boolean;
   preferredLecturer: { id: string; fullName: string } | null;
   title: string;
   description: string;
@@ -68,6 +92,10 @@ export interface RegistrationView {
   rules: ReturnType<typeof topicRules>;
   /** Whether the caller may approve/reject/request revision right now. */
   canReview: boolean;
+  /** Representative only: edit/resubmit/withdraw rights. */
+  canWithdraw: boolean;
+  /** The caller is a non-representative member who still has to answer. */
+  canRespond: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -113,11 +141,23 @@ function rulesOf(row: Row) {
   );
 }
 
+const isOpen = (status: string): boolean =>
+  (OPEN_REGISTRATION_STATUSES as readonly string[]).includes(status);
+
 function toView(row: Row, actor: Actor): RegistrationView {
+  const openTerm = row.term.status !== 'CLOSED';
+  const mine = row.members.find((m) => m.studentId === actor.userId);
   return {
     id: row.id,
     term: row.term,
     student: row.student,
+    members: row.members.map((m) => ({
+      ...m.student,
+      isRepresentative: m.studentId === row.studentId,
+      status: m.status,
+      respondedAt: m.respondedAt,
+    })),
+    allMembersConfirmed: row.members.every((m) => m.status === 'CONFIRMED'),
     preferredLecturer: row.preferredLecturer,
     title: row.title,
     description: row.description,
@@ -127,6 +167,17 @@ function toView(row: Row, actor: Actor): RegistrationView {
     workflowStatus: row.configuration.status,
     rules: rulesOf(row),
     canReview: reviewable(row, actor),
+    canWithdraw:
+      actor.role === 'STUDENT' &&
+      row.studentId === actor.userId &&
+      isOpen(row.status) &&
+      openTerm,
+    canRespond:
+      actor.role === 'STUDENT' &&
+      mine?.status === 'PENDING' &&
+      mine.isActive &&
+      isOpen(row.status) &&
+      openTerm,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -145,10 +196,11 @@ export class RegistrationsService {
     private readonly workflow: WorkflowConfigurationService,
   ) {}
 
-  /** Open terms with an enabled Topic Registration, plus selectable lecturers. */
-  async options(tenant: TenantContext) {
+  /** Open terms, selectable lecturers/students and the caller's graduation status. */
+  async options(actor: Actor) {
+    const { tenant } = actor;
     const client = this.database.getClient();
-    const [terms, lecturers] = await Promise.all([
+    const [terms, lecturers, students, graduated] = await Promise.all([
       client.academicTerm.findMany({
         where: scopeToUniversity(tenant, {
           status: { not: 'CLOSED' as const },
@@ -164,6 +216,22 @@ export class RegistrationsService {
         orderBy: { fullName: 'asc' },
         select: { id: true, fullName: true },
       }),
+      client.user.findMany({
+        where: scopeToUniversity(tenant, {
+          role: 'STUDENT' as const,
+          isActive: true,
+          id: { not: actor.userId },
+          NOT: {
+            projectStudents: {
+              some: { project: { status: 'COMPLETED' as const } },
+            },
+          },
+        }),
+        orderBy: [{ fullName: 'asc' }, { id: 'asc' }],
+        take: 500,
+        select: { id: true, fullName: true, email: true },
+      }),
+      graduatedStudentIds(client, [actor.userId]),
     ]);
     const termOptions = [] as {
       id: string;
@@ -189,7 +257,12 @@ export class RegistrationsService {
         requireLecturerPreference: rules?.requireLecturerPreference === true,
       });
     }
-    return { terms: termOptions, lecturers };
+    return {
+      terms: termOptions,
+      lecturers,
+      students,
+      graduated: graduated.size > 0,
+    };
   }
 
   async list(
@@ -283,20 +356,19 @@ export class RegistrationsService {
             'LECTURER',
           );
         }
-        await this.assertStudentFree(tx, actor.userId, dto.termId);
-        const open = await tx.registrationRequest.findFirst({
-          where: {
-            studentId: actor.userId,
-            academicTermId: dto.termId,
-            status: { in: ['PENDING', 'REVISION_REQUESTED'] },
-          },
-          select: { id: true },
-        });
-        if (open) {
-          throw new CodedConflictException(
-            ERROR_CODES.OPEN_REGISTRATION_EXISTS,
-          );
+        if (dto.memberStudentIds?.includes(actor.userId)) {
+          throw new ValidationFailedException([
+            { field: 'memberStudentIds', rules: ['arrayUnique'] },
+          ]);
         }
+        const memberIds = dto.memberStudentIds ?? [];
+        await assertStudentsEligible(
+          tx,
+          tenant,
+          [actor.userId, ...memberIds],
+          dto.termId,
+        );
+        const now = new Date();
         const created = await tx.registrationRequest.create({
           data: {
             universityId: tenant.universityId,
@@ -317,6 +389,25 @@ export class RegistrationsService {
           },
           select: { id: true },
         });
+        await tx.registrationMember.createMany({
+          data: [
+            {
+              studentId: actor.userId,
+              status: 'CONFIRMED' as const,
+              respondedAt: now,
+            },
+            ...memberIds.map((studentId) => ({
+              studentId,
+              status: 'PENDING' as const,
+              respondedAt: null,
+            })),
+          ].map((m) => ({
+            ...m,
+            requestId: created.id,
+            universityId: tenant.universityId,
+            academicTermId: dto.termId,
+          })),
+        });
         return created.id;
       });
       return await this.get(actor, id);
@@ -334,9 +425,7 @@ export class RegistrationsService {
     try {
       await this.database.getClient().$transaction(async (tx) => {
         const row = await this.lock(tx, tenant, id);
-        if (row.studentId !== actor.userId) {
-          throw new NotFoundException();
-        }
+        await this.assertRepresentative(tx, row, actor);
         if (row.status !== 'REVISION_REQUESTED') {
           throw new CodedConflictException(
             ERROR_CODES.REGISTRATION_NOT_REVIEWABLE,
@@ -366,7 +455,15 @@ export class RegistrationsService {
             'LECTURER',
           );
         }
-        await this.assertStudentFree(tx, actor.userId, row.academicTermId);
+        await assertStudentsEligible(
+          tx,
+          tenant,
+          row.members
+            .filter((m) => m.status !== 'DECLINED')
+            .map((m) => m.studentId),
+          row.academicTermId,
+          { excludeRequestId: id },
+        );
         await tx.registrationRequest.update({
           where: { id },
           data: {
@@ -457,8 +554,20 @@ export class RegistrationsService {
           throw required('supervisorId');
         }
         await assertActiveUser(tx, tenant, supervisorId, 'LECTURER');
-        await assertActiveUser(tx, tenant, row.studentId, 'STUDENT');
-        await this.assertStudentFree(tx, row.studentId, row.academicTermId);
+        // Every member must have confirmed; eligibility is rechecked at approval time.
+        if (row.members.some((m) => m.status !== 'CONFIRMED')) {
+          throw new CodedConflictException(ERROR_CODES.MEMBERS_NOT_CONFIRMED);
+        }
+        const studentIds = row.members.map((m) => m.studentId);
+        await assertStudentsEligible(
+          tx,
+          tenant,
+          studentIds,
+          row.academicTermId,
+          {
+            excludeRequestId: id,
+          },
+        );
 
         const project = await tx.project.create({
           data: {
@@ -469,9 +578,7 @@ export class RegistrationsService {
             source: 'ONLINE_REGISTRATION',
             createdById: actor.userId,
             students: {
-              create: {
-                studentId: row.studentId,
-              },
+              create: studentIds.map((studentId) => ({ studentId })),
             },
             supervisors: {
               create: {
@@ -503,13 +610,106 @@ export class RegistrationsService {
     }
   }
 
+  /** Representative withdraws the whole registration before approval. */
+  async withdraw(
+    actor: Actor,
+    id: string,
+    dto: WithdrawRegistrationDto,
+  ): Promise<RegistrationDetailView> {
+    const { tenant } = actor;
+    try {
+      await this.database.getClient().$transaction(async (tx) => {
+        const row = await this.lock(tx, tenant, id);
+        await this.assertRepresentative(tx, row, actor);
+        if (!isOpen(row.status)) {
+          throw new CodedConflictException(
+            ERROR_CODES.REGISTRATION_NOT_WITHDRAWABLE,
+          );
+        }
+        await assertTermOpen(tx, tenant, row.academicTermId);
+        await tx.registrationRequest.update({
+          where: { id },
+          data: {
+            status: 'WITHDRAWN',
+            events: {
+              create: {
+                actorId: actor.userId,
+                eventType: 'WITHDRAWN',
+                comment: dto.comment ?? null,
+              },
+            },
+          },
+        });
+      });
+      return await this.get(actor, id);
+    } catch (error) {
+      this.fail(error);
+    }
+  }
+
+  /** A listed member confirms or declines taking part (representative is pre-confirmed). */
+  async respond(
+    actor: Actor,
+    id: string,
+    dto: RespondMembershipDto,
+  ): Promise<RegistrationDetailView> {
+    const { tenant } = actor;
+    try {
+      await this.database.getClient().$transaction(async (tx) => {
+        const row = await this.lock(tx, tenant, id);
+        const mine = row.members.find((m) => m.studentId === actor.userId);
+        if (!mine) {
+          throw new NotFoundException();
+        }
+        if (
+          !isOpen(row.status) ||
+          mine.status !== 'PENDING' ||
+          !mine.isActive
+        ) {
+          throw new CodedConflictException(
+            ERROR_CODES.MEMBER_RESPONSE_NOT_ALLOWED,
+          );
+        }
+        await assertTermOpen(tx, tenant, row.academicTermId);
+        if (dto.decision === 'CONFIRM') {
+          await assertStudentsEligible(
+            tx,
+            tenant,
+            [actor.userId],
+            row.academicTermId,
+            { excludeRequestId: id },
+          );
+        }
+        await tx.registrationMember.update({
+          where: {
+            requestId_studentId: { requestId: id, studentId: actor.userId },
+          },
+          data: {
+            status: dto.decision === 'CONFIRM' ? 'CONFIRMED' : 'DECLINED',
+            isActive: dto.decision === 'CONFIRM',
+            respondedAt: new Date(),
+          },
+        });
+      });
+      return await this.get(actor, id);
+    } catch (error) {
+      this.fail(error);
+    }
+  }
+
   private visibleWhere(
     actor: Actor,
     extra: Prisma.RegistrationRequestWhereInput,
   ): Prisma.RegistrationRequestWhereInput {
     const where = scopeToUniversity(actor.tenant, extra);
     if (actor.role === 'STUDENT') {
-      return { ...where, studentId: actor.userId };
+      return {
+        ...where,
+        OR: [
+          { studentId: actor.userId },
+          { members: { some: { studentId: actor.userId } } },
+        ],
+      };
     }
     if (actor.role === 'LECTURER') {
       return { ...where, preferredLecturerId: actor.userId };
@@ -517,7 +717,7 @@ export class RegistrationsService {
     return where;
   }
 
-  /** Row-locks the request so concurrent reviews and resubmissions are serialized. */
+  /** Row-locks the request so concurrent reviews, withdrawals and resubmissions are serialized. */
   private async lock(tx: Client, tenant: TenantContext, id: string) {
     const locked = await tx.$queryRaw<{ id: string }[]>`
       SELECT "id" FROM "registration_requests"
@@ -526,21 +726,28 @@ export class RegistrationsService {
     if (locked.length === 0) {
       throw new NotFoundException();
     }
-    return tx.registrationRequest.findUniqueOrThrow({ where: { id } });
+    return tx.registrationRequest.findUniqueOrThrow({
+      where: { id },
+      include: { members: true },
+    });
   }
 
-  private async assertStudentFree(
+  /** Only the representative edits, resubmits or withdraws; other members get 403, outsiders 404. */
+  private async assertRepresentative(
     tx: Client,
-    studentId: string,
-    termId: string,
+    row: { id: string; studentId: string },
+    actor: Actor,
   ): Promise<void> {
-    const existing = await tx.projectStudent.findFirst({
-      where: { studentId, academicTermId: termId },
-      select: { projectId: true },
-    });
-    if (existing) {
-      throw new CodedConflictException(ERROR_CODES.STUDENT_ALREADY_HAS_PROJECT);
+    if (row.studentId === actor.userId) {
+      return;
     }
+    const member = await tx.registrationMember.findUnique({
+      where: {
+        requestId_studentId: { requestId: row.id, studentId: actor.userId },
+      },
+      select: { studentId: true },
+    });
+    throw member ? new ForbiddenException() : new NotFoundException();
   }
 
   private fail(error: unknown): never {

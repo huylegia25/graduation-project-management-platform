@@ -192,6 +192,8 @@ export const MIGRATION_3 = '20261216120000_create_authentication_tables';
 export const MIGRATION_4 = '20261219120000_create_academic_terms';
 export const MIGRATION_5 = '20261220120000_create_workflow_configurations';
 export const MIGRATION_6 = '20261221120000_create_projects_and_registrations';
+export const MIGRATION_7 =
+  '20261222120000_group_registration_withdrawal_cancellation';
 
 export function migrationDirectories(): string[] {
   return readdirSync(MIGRATIONS_DIR, { withFileTypes: true })

@@ -763,6 +763,13 @@ Owner accepted the Milestone 3 decisions (temporary passwords with mandatory cha
 - Second local browser smoke test (follow-up): lecturer requested a revision (a comment is required; the UI blocked an empty comment), the student resubmitted and the history showed Submitted, Revision requested and Resubmitted; University Admin direct creation was blocked in a term with Topic Registration enabled (`DIRECT_CREATION_NOT_ALLOWED` message) and succeeded in a term with Topic Registration disabled (source "Admin created", snapshot v1 with TOPIC_REGISTRATION disabled). One cosmetic MUI warning (resubmit lecturer select) was fixed; web eslint, tsc and 127 web tests re-run: pass. The 495 earlier automated results were reused.
 - Not in scope: progress reports, final documents, completion, audit logs, notifications (Milestones 6 and 7).
 
+### Milestone 5 extension: group registration, withdrawal, cancellation, graduation eligibility (local; migration NOT applied to Supabase)
+
+- Owner-approved before merging PR #10 (2026-12-19). Decisions D-026 to D-028 (supersede "one student per project"). New additive migration `20261222120000_group_registration_withdrawal_cancellation` (the applied migration 6 is unchanged); verified on disposable PostgreSQL only. **Pending: owner approval to apply it to Supabase Development.** Not pushed; PR #10 not updated; Production untouched (Option A).
+- Delivered: group registration with member confirmation, student-only withdrawal, admin-only project cancellation with reason, derived graduation restriction with reusable guards (`apps/api/src/projects/eligibility.ts`), multi-student direct creation, frontend support. Evidence: [reports/MILESTONE_5_EVIDENCE.md](./reports/MILESTONE_5_EVIDENCE.md) section 12.
+- Tests run locally: API unit 166, e2e 23, database integration 191 (179 + 12 new, includes seven-migration replay and drift check), web 128; oxlint, API build, prisma validate, web tsc and eslint, prettier on touched files: pass. Browser smoke test (group registration, member confirmation, approval blocking, group approval, direct group creation, cancellation, graduated notice) passed; the withdraw dialog was opened only and re-registration after cancellation is covered by database tests.
+- Open for the owner: group cap 5, blocking withdrawal/cancellation in CLOSED terms, member replacement, hosted migration approval.
+
 ## Milestone 4 (historical verification notes)
 ### Milestone 4: verification and Development migration (agent-executed)
 

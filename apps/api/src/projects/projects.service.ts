@@ -5,9 +5,11 @@ import { CodedConflictException, ERROR_CODES } from '../common/error-codes.js';
 import { DatabaseService } from '../database/database.service.js';
 import { WorkflowConfigurationService } from '../workflow/workflow-configuration.service.js';
 import type {
+  CancelProjectDto,
   CreateProjectDto,
   ProjectListQueryDto,
 } from './dto/projects.dto.js';
+import { assertStudentsEligible, isTerminalProject } from './eligibility.js';
 import {
   assertActiveUser,
   assertTermOpen,
@@ -18,6 +20,7 @@ import type { Paged } from './registrations.service.js';
 
 const include = {
   term: { select: { id: true, code: true, name: true, status: true } },
+  cancelledBy: { select: { id: true, fullName: true } },
   students: {
     include: { student: { select: { id: true, fullName: true, email: true } } },
   },
@@ -43,6 +46,15 @@ export interface ProjectView {
   students: { id: string; fullName: string; email: string }[];
   supervisors: { id: string; fullName: string; email: string }[];
   workflowVersion: number | null;
+  /** COMPLETED and CANCELLED projects accept no further academic submissions. */
+  readOnly: boolean;
+  cancellation: {
+    cancelledAt: Date;
+    reason: string;
+    cancelledBy: { id: string; fullName: string } | null;
+  } | null;
+  /** University Admin only: the project can be cancelled right now. */
+  canCancel: boolean;
   createdAt: Date;
 }
 
@@ -61,7 +73,7 @@ export interface ProjectDetailView extends ProjectView {
   } | null;
 }
 
-const toView = (row: Row): ProjectView => ({
+const toView = (row: Row, actor: Actor): ProjectView => ({
   id: row.id,
   title: row.title,
   description: row.description,
@@ -71,13 +83,26 @@ const toView = (row: Row): ProjectView => ({
   students: row.students.map((s) => s.student),
   supervisors: row.supervisors.map((s) => s.lecturer),
   workflowVersion: row.snapshots[0]?.configurationVersion ?? null,
+  readOnly: isTerminalProject(row.status),
+  cancellation:
+    row.status === 'CANCELLED' && row.cancelledAt && row.cancellationReason
+      ? {
+          cancelledAt: row.cancelledAt,
+          reason: row.cancellationReason,
+          cancelledBy: row.cancelledBy,
+        }
+      : null,
+  canCancel:
+    actor.role === 'UNIVERSITY_ADMIN' &&
+    !isTerminalProject(row.status) &&
+    row.term.status !== 'CLOSED',
   createdAt: row.createdAt,
 });
 
-const toDetail = (row: Row): ProjectDetailView => {
+const toDetail = (row: Row, actor: Actor): ProjectDetailView => {
   const snapshot = row.snapshots[0];
   return {
-    ...toView(row),
+    ...toView(row, actor),
     workflowSnapshot: snapshot
       ? {
           sourceConfigurationId: snapshot.sourceConfigurationId,
@@ -125,7 +150,7 @@ export class ProjectsService {
         take: pageSize,
       }),
     ]);
-    return { items: rows.map(toView), total, page, pageSize };
+    return { items: rows.map((r) => toView(r, actor)), total, page, pageSize };
   }
 
   async get(actor: Actor, id: string): Promise<ProjectDetailView> {
@@ -136,7 +161,7 @@ export class ProjectsService {
     if (!row) {
       throw new NotFoundException();
     }
-    return toDetail(row);
+    return toDetail(row, actor);
   }
 
   /** Direct creation: only when Topic Registration is not enabled in the published workflow. */
@@ -161,32 +186,10 @@ export class ProjectsService {
             ERROR_CODES.DIRECT_CREATION_NOT_ALLOWED,
           );
         }
-        await assertActiveUser(tx, tenant, dto.studentId, 'STUDENT');
         for (const lecturerId of dto.supervisorIds) {
           await assertActiveUser(tx, tenant, lecturerId, 'LECTURER');
         }
-        const existing = await tx.projectStudent.findFirst({
-          where: { studentId: dto.studentId, academicTermId: dto.termId },
-          select: { projectId: true },
-        });
-        if (existing) {
-          throw new CodedConflictException(
-            ERROR_CODES.STUDENT_ALREADY_HAS_PROJECT,
-          );
-        }
-        const open = await tx.registrationRequest.findFirst({
-          where: {
-            studentId: dto.studentId,
-            academicTermId: dto.termId,
-            status: { in: ['PENDING', 'REVISION_REQUESTED'] },
-          },
-          select: { id: true },
-        });
-        if (open) {
-          throw new CodedConflictException(
-            ERROR_CODES.OPEN_REGISTRATION_EXISTS,
-          );
-        }
+        await assertStudentsEligible(tx, tenant, dto.studentIds, dto.termId);
         const project = await tx.project.create({
           data: {
             universityId: tenant.universityId,
@@ -196,9 +199,7 @@ export class ProjectsService {
             source: 'ADMIN_CREATED',
             createdById: actor.userId,
             students: {
-              create: {
-                studentId: dto.studentId,
-              },
+              create: dto.studentIds.map((studentId) => ({ studentId })),
             },
             supervisors: {
               create: dto.supervisorIds.map((lecturerId) => ({
@@ -223,6 +224,42 @@ export class ProjectsService {
       }
       throw error;
     }
+  }
+
+  /** Cancel an approved, non-terminal project (University Admin of the same university). */
+  async cancel(
+    actor: Actor,
+    id: string,
+    dto: CancelProjectDto,
+  ): Promise<ProjectDetailView> {
+    const { tenant } = actor;
+    await this.database.getClient().$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<{ id: string }[]>`
+        SELECT "id" FROM "projects"
+         WHERE "id" = ${id}::uuid AND "university_id" = ${tenant.universityId}::uuid
+           FOR UPDATE`;
+      if (locked.length === 0) {
+        throw new NotFoundException();
+      }
+      const project = await tx.project.findUniqueOrThrow({
+        where: { id },
+        select: { status: true, academicTermId: true },
+      });
+      if (isTerminalProject(project.status)) {
+        throw new CodedConflictException(ERROR_CODES.PROJECT_NOT_CANCELLABLE);
+      }
+      await assertTermOpen(tx, tenant, project.academicTermId);
+      await tx.project.update({
+        where: { id },
+        data: {
+          status: 'CANCELLED',
+          cancelledAt: new Date(),
+          cancelledById: actor.userId,
+          cancellationReason: dto.reason,
+        },
+      });
+    });
+    return this.get(actor, id);
   }
 
   private visibleWhere(

@@ -101,7 +101,9 @@ model User {
   sessionFamilies                 AuthSessionFamily[]
   createdWorkflowConfigurations   WorkflowConfiguration[]    @relation("WorkflowConfigurationCreatedBy")
   publishedWorkflowConfigurations WorkflowConfiguration[]    @relation("WorkflowConfigurationPublishedBy")
-  createdProjects                 Project[]
+  createdProjects                 Project[]                  @relation("ProjectCreatedBy")
+  cancelledProjects               Project[]                  @relation("ProjectCancelledBy")
+  registrationMemberships         RegistrationMember[]
   projectStudents                 ProjectStudent[]
   projectSupervisions             ProjectSupervisor[]
   registrationsAsStudent          RegistrationRequest[]      @relation("RegistrationStudent")
@@ -288,8 +290,17 @@ enum RegistrationStatus {
   REVISION_REQUESTED
   APPROVED
   REJECTED
+  WITHDRAWN
 
   @@map("registration_status")
+}
+
+enum RegistrationMemberStatus {
+  PENDING
+  CONFIRMED
+  DECLINED
+
+  @@map("registration_member_status")
 }
 
 enum RegistrationEventType {
@@ -298,24 +309,29 @@ enum RegistrationEventType {
   RESUBMITTED
   APPROVED
   REJECTED
+  WITHDRAWN
 
   @@map("registration_event_type")
 }
 
 model Project {
-  id             String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  universityId   String        @map("university_id") @db.Uuid
-  academicTermId String        @map("academic_term_id") @db.Uuid
-  title          String        @db.VarChar(255)
-  description    String?
-  status         ProjectStatus @default(IN_PROGRESS)
-  source         ProjectSource
-  createdById    String        @map("created_by") @db.Uuid
-  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id                 String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  universityId       String        @map("university_id") @db.Uuid
+  academicTermId     String        @map("academic_term_id") @db.Uuid
+  title              String        @db.VarChar(255)
+  description        String?
+  status             ProjectStatus @default(IN_PROGRESS)
+  source             ProjectSource
+  createdById        String        @map("created_by") @db.Uuid
+  cancelledAt        DateTime?     @map("cancelled_at") @db.Timestamptz(3)
+  cancelledById      String?       @map("cancelled_by") @db.Uuid
+  cancellationReason String?       @map("cancellation_reason")
+  createdAt          DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   term                 AcademicTerm              @relation(fields: [academicTermId, universityId], references: [id, universityId], onDelete: Restrict, onUpdate: Restrict, map: "projects_academic_term_id_university_id_fkey")
-  createdBy            User                      @relation(fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdBy            User                      @relation("ProjectCreatedBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  cancelledBy          User?                     @relation("ProjectCancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict, onUpdate: Restrict)
   students             ProjectStudent[]
   supervisors          ProjectSupervisor[]
   snapshots            ProjectWorkflowSnapshot[]
@@ -331,13 +347,15 @@ model ProjectStudent {
   studentId      String   @map("student_id") @db.Uuid
   universityId   String   @map("university_id") @db.Uuid
   academicTermId String   @map("academic_term_id") @db.Uuid
+  isActive       Boolean  @default(true) @map("is_active")
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   project Project @relation(fields: [projectId, universityId, academicTermId], references: [id, universityId, academicTermId], onDelete: Restrict, onUpdate: Restrict, map: "project_students_project_fkey")
   student User    @relation(fields: [studentId, universityId], references: [id, universityId], onDelete: Restrict, onUpdate: Restrict, map: "project_students_student_id_university_id_fkey")
 
   @@id([projectId, studentId])
-  @@unique([studentId, academicTermId], map: "project_students_student_id_academic_term_id_key")
+  // Active rows are unique per student and term through a partial unique index (raw SQL).
+  @@index([studentId, academicTermId], map: "project_students_student_id_academic_term_id_idx")
   @@map("project_students")
 }
 
@@ -414,12 +432,35 @@ model RegistrationRequest {
   configuration     WorkflowConfiguration      @relation(fields: [workflowConfigurationId, academicTermId], references: [id, academicTermId], onDelete: Restrict, onUpdate: Restrict, map: "registration_requests_configuration_fkey")
   project           Project?                   @relation(fields: [projectId, universityId, academicTermId], references: [id, universityId, academicTermId], onDelete: Restrict, onUpdate: Restrict, map: "registration_requests_project_fkey")
   events            RegistrationRequestEvent[]
+  members           RegistrationMember[]
 
+  @@unique([id, universityId, academicTermId], map: "registration_requests_id_university_id_academic_term_id_key")
   @@index([universityId, academicTermId, status], map: "registration_requests_university_id_academic_term_id_status_idx")
   @@index([preferredLecturerId, status], map: "registration_requests_preferred_lecturer_id_status_idx")
   @@index([studentId], map: "registration_requests_student_id_idx")
   @@index([workflowConfigurationId], map: "registration_requests_workflow_configuration_id_idx")
   @@map("registration_requests")
+}
+
+// Students of a registration (the representative is "studentId" of the request and starts
+// CONFIRMED). "isActive" claims the student's term while the request is open; a partial unique
+// index (raw SQL) keeps one active claim per student and term. Rows are never deleted.
+model RegistrationMember {
+  requestId      String                   @map("request_id") @db.Uuid
+  studentId      String                   @map("student_id") @db.Uuid
+  universityId   String                   @map("university_id") @db.Uuid
+  academicTermId String                   @map("academic_term_id") @db.Uuid
+  status         RegistrationMemberStatus @default(PENDING)
+  isActive       Boolean                  @default(true) @map("is_active")
+  respondedAt    DateTime?                @map("responded_at") @db.Timestamptz(3)
+  createdAt      DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  request RegistrationRequest @relation(fields: [requestId, universityId, academicTermId], references: [id, universityId, academicTermId], onDelete: Restrict, onUpdate: Restrict, map: "registration_members_request_fkey")
+  student User                @relation(fields: [studentId, universityId], references: [id, universityId], onDelete: Restrict, onUpdate: Restrict, map: "registration_members_student_fkey")
+
+  @@id([requestId, studentId])
+  @@index([studentId], map: "registration_members_student_id_idx")
+  @@map("registration_members")
 }
 
 // Append-only history: submissions (with the submitted text) and every review decision.

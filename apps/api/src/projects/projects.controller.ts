@@ -11,20 +11,17 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { CurrentActor, Roles, type Actor } from '../authorization/index.js';
 import {
-  CurrentActor,
-  CurrentTenant,
-  Roles,
-  type Actor,
-  type TenantContext,
-} from '../authorization/index.js';
-import {
+  CancelProjectDto,
   CreateProjectDto,
   ProjectListQueryDto,
   RegistrationListQueryDto,
   ResubmitRegistrationDto,
+  RespondMembershipDto,
   ReviewRegistrationDto,
   SubmitRegistrationDto,
+  WithdrawRegistrationDto,
 } from './dto/projects.dto.js';
 import {
   ProjectsService,
@@ -52,10 +49,11 @@ export class RegistrationsController {
   @Get('options')
   @Roles('STUDENT')
   @ApiOperation({
-    summary: 'Terms open for registration and lecturers a student may prefer.',
+    summary:
+      'Terms open for registration, selectable lecturers and eligible students, plus the caller graduation status.',
   })
-  options(@CurrentTenant() tenant: TenantContext) {
-    return this.registrations.options(tenant);
+  options(@CurrentActor() actor: Actor) {
+    return this.registrations.options(actor);
   }
 
   @Get()
@@ -105,6 +103,35 @@ export class RegistrationsController {
     return this.registrations.resubmit(actor, id, body);
   }
 
+  @Post(':id/withdraw')
+  @Roles('STUDENT')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Representative withdraws the whole registration before approval (PENDING or REVISION_REQUESTED).',
+  })
+  withdraw(
+    @CurrentActor() actor: Actor,
+    @Param('id', uuid()) id: string,
+    @Body() body: WithdrawRegistrationDto,
+  ): Promise<RegistrationDetailView> {
+    return this.registrations.withdraw(actor, id, body ?? {});
+  }
+
+  @Post(':id/respond')
+  @Roles('STUDENT')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'A listed group member confirms or declines participation.',
+  })
+  respond(
+    @CurrentActor() actor: Actor,
+    @Param('id', uuid()) id: string,
+    @Body() body: RespondMembershipDto,
+  ): Promise<RegistrationDetailView> {
+    return this.registrations.respond(actor, id, body);
+  }
+
   @Post(':id/review')
   @Roles('LECTURER', 'UNIVERSITY_ADMIN')
   @HttpCode(HttpStatus.OK)
@@ -147,6 +174,21 @@ export class ProjectsController {
     @Param('id', uuid()) id: string,
   ): Promise<ProjectDetailView> {
     return this.projects.get(actor, id);
+  }
+
+  @Post(':id/cancel')
+  @Roles('UNIVERSITY_ADMIN')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Cancel an approved, non-terminal project with a reason; history is preserved.',
+  })
+  cancel(
+    @CurrentActor() actor: Actor,
+    @Param('id', uuid()) id: string,
+    @Body() body: CancelProjectDto,
+  ): Promise<ProjectDetailView> {
+    return this.projects.cancel(actor, id, body);
   }
 
   @Post()

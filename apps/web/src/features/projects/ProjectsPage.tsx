@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import {
   Alert,
+  Autocomplete,
   Box,
   Button,
   Checkbox,
@@ -31,9 +32,22 @@ import { describeProjectFailure, projectsApi, type ProjectDetail } from './proje
 
 const SOURCE_LABEL = { ONLINE_REGISTRATION: 'Online registration', ADMIN_CREATED: 'Admin created' } as const
 
-function ProjectDialog({ id, onClose }: { id: string; onClose: () => void }) {
+function ProjectDialog({
+  id,
+  onClose,
+  onChanged,
+}: {
+  id: string
+  onClose: () => void
+  onChanged: () => void
+}) {
   const [detail, setDetail] = useState<ProjectDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [tick, setTick] = useState(0)
+  const [confirming, setConfirming] = useState(false)
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [cancelError, setCancelError] = useState<string | null>(null)
   useEffect(() => {
     let current = true
     void projectsApi.get(id).then((result) => {
@@ -44,7 +58,23 @@ function ProjectDialog({ id, onClose }: { id: string; onClose: () => void }) {
     return () => {
       current = false
     }
-  }, [id])
+  }, [id, tick])
+  const cancelProject = async () => {
+    if (!reason.trim()) {
+      setCancelError('A cancellation reason is required.')
+      return
+    }
+    setBusy(true)
+    setCancelError(null)
+    const result = await projectsApi.cancel(id, { reason: reason.trim() })
+    setBusy(false)
+    if (result.ok) {
+      setConfirming(false)
+      setReason('')
+      setTick((v) => v + 1)
+      onChanged()
+    } else setCancelError(describeProjectFailure(result))
+  }
   const snapshot = detail?.workflowSnapshot
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth>
@@ -53,6 +83,15 @@ function ProjectDialog({ id, onClose }: { id: string; onClose: () => void }) {
         <Stack spacing={2} sx={{ pt: 1 }}>
           {error && <Alert severity="error">{error}</Alert>}
           {!detail && !error && <CircularProgress aria-label="Loading" />}
+          {detail?.cancellation && (
+            <Alert severity="warning">
+              Cancelled by {detail.cancellation.cancelledBy?.fullName ?? 'an administrator'} on{' '}
+              {formatDateTime(detail.cancellation.cancelledAt)}. Reason: {detail.cancellation.reason}. The project is read-only.
+            </Alert>
+          )}
+          {detail?.status === 'COMPLETED' && (
+            <Alert severity="info">This graduation project is completed and read-only.</Alert>
+          )}
           {detail && (
             <>
               <Typography variant="h2" component="h2">
@@ -64,7 +103,8 @@ function ProjectDialog({ id, onClose }: { id: string; onClose: () => void }) {
                 {formatDateTime(detail.createdAt)}
               </Typography>
               <Typography variant="body2">
-                Student: {detail.students.map((s) => `${s.fullName} (${s.email})`).join(', ')}
+                {detail.students.length > 1 ? 'Students' : 'Student'}:{' '}
+                {detail.students.map((s) => `${s.fullName} (${s.email})`).join(', ')}
               </Typography>
               <Typography variant="body2">
                 Supervisor(s): {detail.supervisors.map((s) => s.fullName).join(', ')}
@@ -110,8 +150,48 @@ function ProjectDialog({ id, onClose }: { id: string; onClose: () => void }) {
         </Stack>
       </DialogContent>
       <DialogActions>
+        {detail?.canCancel && (
+          <Button color="error" onClick={() => setConfirming(true)} sx={{ mr: 'auto' }}>
+            Cancel project
+          </Button>
+        )}
         <Button onClick={onClose}>Close</Button>
       </DialogActions>
+      {confirming && (
+        <Dialog open onClose={busy ? undefined : () => setConfirming(false)} maxWidth="sm" fullWidth>
+          <DialogTitle>Cancel this project?</DialogTitle>
+          <DialogContent>
+            <Stack spacing={2} sx={{ pt: 1 }}>
+              <Typography>
+                The project becomes read-only. Members, supervisors, the workflow snapshot and all records are kept. Its students may
+                register again. This cannot be undone.
+              </Typography>
+              {cancelError && (
+                <Alert severity="error" role="alert">
+                  {cancelError}
+                </Alert>
+              )}
+              <TextField
+                label="Cancellation reason"
+                required
+                multiline
+                minRows={2}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                slotProps={{ htmlInput: { maxLength: 2000 } }}
+              />
+            </Stack>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setConfirming(false)} disabled={busy}>
+              Keep project
+            </Button>
+            <Button color="error" variant="contained" onClick={() => void cancelProject()} disabled={busy}>
+              Confirm cancellation
+            </Button>
+          </DialogActions>
+        </Dialog>
+      )}
     </Dialog>
   )
 }
@@ -121,7 +201,7 @@ function NewProjectDialog({ onClose, onDone }: { onClose: () => void; onDone: ()
   const [students, setStudents] = useState<UserRecord[]>([])
   const [lecturers, setLecturers] = useState<UserRecord[]>([])
   const [termId, setTermId] = useState('')
-  const [studentId, setStudentId] = useState('')
+  const [studentIds, setStudentIds] = useState<string[]>([])
   const [supervisors, setSupervisors] = useState<string[]>([])
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
@@ -142,15 +222,15 @@ function NewProjectDialog({ onClose, onDone }: { onClose: () => void; onDone: ()
     setSupervisors((list) => (list.includes(id) ? list.filter((v) => v !== id) : [...list, id]))
 
   const submit = async () => {
-    if (!termId || !studentId || !title.trim() || supervisors.length === 0) {
-      setError('Choose a term, a student and at least one lecturer, and enter a title.')
+    if (!termId || studentIds.length === 0 || !title.trim() || supervisors.length === 0) {
+      setError('Choose a term, at least one student and at least one lecturer, and enter a title.')
       return
     }
     setBusy(true)
     setError(null)
     const result = await projectsApi.create({
       termId,
-      studentId,
+      studentIds,
       supervisorIds: supervisors,
       title,
       ...(description.trim() ? { description } : {}),
@@ -181,13 +261,18 @@ function NewProjectDialog({ onClose, onDone }: { onClose: () => void; onDone: ()
               </MenuItem>
             ))}
           </TextField>
-          <TextField select label="Student" value={studentId} onChange={(e) => setStudentId(e.target.value)}>
-            {students.map((s) => (
-              <MenuItem key={s.id} value={s.id}>
-                {s.fullName} ({s.email})
-              </MenuItem>
-            ))}
-          </TextField>
+          <Autocomplete
+            multiple
+            disableCloseOnSelect
+            options={students}
+            value={students.filter((s) => studentIds.includes(s.id))}
+            getOptionLabel={(s) => `${s.fullName} (${s.email})`}
+            isOptionEqualToValue={(a, b) => a.id === b.id}
+            onChange={(_, selected) => setStudentIds(selected.slice(0, 5).map((s) => s.id))}
+            renderInput={(params) => (
+              <TextField {...params} label="Students" helperText="One or more students (up to 5). Graduated students are rejected." />
+            )}
+          />
           <Box component="fieldset" sx={{ border: 0, p: 0, m: 0 }}>
             <Typography component="legend" variant="body2" color="text.secondary">
               Supervising lecturer(s)
@@ -260,7 +345,7 @@ export function ProjectsPage() {
                   <TableCell>{p.workflowVersion ? `v${p.workflowVersion}` : '—'}</TableCell>
                   <TableCell>{SOURCE_LABEL[p.source]}</TableCell>
                   <TableCell>
-                    <Chip size="small" label={p.status} />
+                    <Chip size="small" label={p.status} color={p.status === 'CANCELLED' ? 'warning' : p.status === 'COMPLETED' ? 'success' : 'default'} />
                   </TableCell>
                   <TableCell align="right">
                     <Button size="small" onClick={() => setSelected(p.id)}>
@@ -283,7 +368,7 @@ export function ProjectsPage() {
           }}
         />
       )}
-      {selected && <ProjectDialog id={selected} onClose={() => setSelected(null)} />}
+      {selected && <ProjectDialog id={selected} onClose={() => setSelected(null)} onChanged={list.reload} />}
     </Stack>
   )
 }

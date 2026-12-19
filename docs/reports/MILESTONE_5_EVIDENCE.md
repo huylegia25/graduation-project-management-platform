@@ -227,9 +227,164 @@ Preparation: `cd apps\api; npm run build; npm run local:integration` (credential
 | 9 | `m5-09-direct-creation-blocked.png` | `/university/projects` | University Admin | New project in a term with Topic Registration enabled: blocked message |
 | 10 | `m5-10-swagger-registrations-projects.png` | `/api/docs` on the local API (if Swagger is enabled) | any | Registrations and Projects endpoints |
 
+## 12. Extension: group registration, withdrawal, cancellation and graduation eligibility
+
+Owner-approved extension of Milestone 5 (2026-12-19), local commit on the same branch. Decisions: D-026 to D-029. Migration `20261222120000_group_registration_withdrawal_cancellation` (7th, additive; migration 6 is untouched). **Verified on disposable PostgreSQL only; not applied to Supabase Development.** This supersedes the earlier "one student per project" rule (D-023, D-025, OQ-011): a project now has 1 to 5 students and a student has at most one active registration or project per term.
+
+### 12.1 Group registration rules
+
+- A registration has N `registration_members` rows; the submitting student (the representative, `registration_requests.student_id`) is member #1 and automatically CONFIRMED. Other members start PENDING and confirm or decline with `POST /registrations/:id/respond`.
+- Members are chosen at submission (same university, active students, no duplicates, not graduated, no conflicting active registration or project in the term). Maximum 5 students (technical cap, D-026).
+- Approval is blocked with 409 `MEMBERS_NOT_CONFIRMED` until every member is CONFIRMED. A declined member keeps approval blocked; the representative withdraws and resubmits a new registration.
+- Only the representative may resubmit or withdraw; resubmission edits title, description and lecturer only (members are fixed).
+- Approval atomically creates one project, one `project_students` row per member, the supervisors and one shared snapshot copied from the pinned version. Direct creation accepts `studentIds` (1 to 5) with the unchanged D-025 restrictions.
+- Rejected and withdrawn registrations and cancelled projects are history: they release the students (`is_active = false`) but are never deleted.
+
+### 12.2 Registration and project lifecycle
+
+```mermaid
+stateDiagram-v2
+  [*] --> PENDING: submit (members PENDING, representative CONFIRMED)
+  PENDING --> REVISION_REQUESTED: request revision
+  REVISION_REQUESTED --> PENDING: representative resubmits
+  PENDING --> APPROVED: approve (all members CONFIRMED)
+  PENDING --> REJECTED: reject
+  PENDING --> WITHDRAWN: representative withdraws
+  REVISION_REQUESTED --> WITHDRAWN: representative withdraws
+  APPROVED --> [*]
+  REJECTED --> [*]
+  WITHDRAWN --> [*]
+```
+
+```mermaid
+stateDiagram-v2
+  [*] --> IN_PROGRESS: approval or direct creation
+  IN_PROGRESS --> CANCELLED: University Admin cancels (reason required)
+  IN_PROGRESS --> COMPLETED: later milestone (fixtures only in M5)
+  CANCELLED --> [*]: read-only, students may register again
+  COMPLETED --> [*]: read-only, students graduated
+```
+
+### 12.3 Authorization matrix
+
+| Action | Student representative | Other group member | Lecturer | University Admin (same university) |
+| --- | --- | --- | --- | --- |
+| Withdraw registration (PENDING, REVISION_REQUESTED) | yes | no (403/404) | no | no |
+| Confirm or decline membership | n/a (auto-confirmed) | yes, own row, while open | no | no |
+| Resubmit | yes | no | no | no |
+| Cancel an approved, non-terminal project (reason required) | no | no | no | yes |
+| Cancel COMPLETED or CANCELLED project | no | no | no | no (409 `PROJECT_NOT_CANCELLABLE`) |
+
+Students request cancellation through the external administrative process; there is no online request. Withdrawal and cancellation are also blocked in CLOSED terms (D-027). A foreign university always gets 404.
+
+### 12.4 Graduation eligibility
+
+A student with a `project_students` row on a COMPLETED project is graduated: cannot be a member of a new registration, cannot be added by direct creation, and is rechecked on approval (`STUDENT_GRADUATED`, also enforced by the DB function `assert_not_graduated`). All students of a completed group are affected. Accounts stay active (login, logout, password change); the student keeps read-only access to historical projects and registrations. The Student UI shows "Graduation completed" and disables New registration. The reusable guards are in `apps/api/src/projects/eligibility.ts` (`graduatedStudentIds`, `assertStudentsEligible`, `assertProjectActive` which throws `PROJECT_READ_ONLY` for terminal projects, for use by later workflow components). The Project Completion workflow itself is not implemented; tests and the smoke test set COMPLETED through SQL in the disposable database (D-028).
+
+### 12.5 Database changes
+
+New enum values `WITHDRAWN` (registration status and event type), new enum `registration_member_status`; `projects` gains `cancelled_at`, `cancelled_by`, `cancellation_reason` with a CHECK (all set iff CANCELLED); `project_students.is_active` (maintained by triggers); the old unique (`student_id`, `academic_term_id`) is replaced by a partial unique index on active rows; new table `registration_members` with composite tenant FKs and a partial unique index (one active claim per student and term); guard triggers (graduation, terminal and read-only projects, immutable member rows, release of members on leaving an open status and of students on cancellation).
+
+```mermaid
+erDiagram
+  registration_requests ||--|{ registration_members : has
+  users ||--o{ registration_members : participates
+  projects ||--|{ project_students : has
+  users ||--o{ project_students : member
+  users |o--o{ projects : cancelled_by
+  registration_members {
+    uuid registration_request_id
+    uuid student_id
+    enum status "PENDING CONFIRMED DECLINED"
+    bool is_active
+  }
+  project_students {
+    uuid project_id
+    uuid student_id
+    bool is_active
+  }
+  projects {
+    enum status "IN_PROGRESS CANCELLED COMPLETED"
+    timestamptz cancelled_at
+    text cancellation_reason
+  }
+```
+
+### 12.6 Sequence diagrams
+
+```mermaid
+sequenceDiagram
+  actor R as Representative
+  actor M as Member
+  actor L as Lecturer
+  participant API as NestJS API
+  participant DB as PostgreSQL
+  R->>API: POST /registrations {memberStudentIds, ...}
+  API->>DB: eligibility (tenant, active, not graduated, no conflict); pin v1
+  M->>API: POST /registrations/:id/respond CONFIRM
+  L->>API: review APPROVE
+  API->>DB: BEGIN; lock registration; all members CONFIRMED? recheck eligibility
+  API->>DB: INSERT project, N project_students, supervisors, ONE snapshot (copy of pinned v1); COMMIT
+```
+
+```mermaid
+sequenceDiagram
+  actor R as Representative
+  actor L as Lecturer
+  participant DB as PostgreSQL
+  par withdraw
+    R->>DB: BEGIN; SELECT registration FOR UPDATE; status open? set WITHDRAWN + event
+  and approve
+    L->>DB: BEGIN; SELECT registration FOR UPDATE (waits)
+  end
+  Note over DB: Exactly one wins; the loser gets 409 and no project is created after a withdrawal
+```
+
+### 12.7 API additions
+
+| Method and path | Roles | Purpose |
+| --- | --- | --- |
+| `POST /registrations` | STUDENT | now accepts optional `memberStudentIds` (group) |
+| `POST /registrations/:id/withdraw` | STUDENT (representative) | WITHDRAWN |
+| `POST /registrations/:id/respond` | STUDENT (member) | `decision` CONFIRM or DECLINE |
+| `POST /projects` | UNIVERSITY_ADMIN | now accepts `studentIds` |
+| `POST /projects/:id/cancel` | UNIVERSITY_ADMIN | `reason` required, 409 if terminal |
+| `GET /registrations/options` | STUDENT | adds `graduated` and the selectable students |
+
+UI: group member picker, member status chips, confirm/decline alert, Withdraw with confirm dialog, graduated notice (`/student/registrations`); multi-student New project and Cancel project with reason and confirm dialog (`/university/projects`).
+
+### 12.8 Verification (actual, 2026-12-19)
+
+| Check | Result |
+| --- | --- |
+| API unit | 166 passed |
+| API e2e | 23 passed |
+| Database integration (`npm run test:db`, 13 files) | 191 passed (179 + 12 new in `projects-group.db-spec.ts`; `migrations.db-spec.ts` replays seven migrations and checks drift) |
+| Web vitest | 128 passed |
+| oxlint (type-aware), API build, `prisma validate`, web `tsc -b` and eslint, prettier on touched API files | pass |
+
+New tests cover individual and group registration, member confirmation, group approval with one shared snapshot, cross-tenant and duplicate member rejection, student-only withdrawal, withdraw versus approve race, admin-only cancellation (and terminal/idempotency), re-registration after withdrawal and cancellation, graduation restrictions (individual, group, direct creation, approval recheck), read-only history, and v1 pinning with an unchanged snapshot after v2.
+
+Browser smoke test (disposable PostgreSQL, synthetic accounts): the representative created a group registration with a second student (member chips "confirmed" and "pending"); the withdraw confirm dialog appeared (dismissed); the lecturer saw the approval blocked until the member confirmed; the member confirmed (no Withdraw button for the member); the lecturer approved and the project had both students and a v1 snapshot; the admin created a direct group project (two students) in a term with Topic Registration disabled; the admin cancelled the group project (empty reason refused, then confirmed): CANCELLED alert with admin, time and reason, no Cancel button; after SQL set a project to COMPLETED the member student saw "Graduation completed" and a disabled New registration button. Fix found: the Autocompletes now use `disableCloseOnSelect`. The withdraw confirmation and re-registration after cancellation are verified by database integration tests (the withdraw dialog was only opened and dismissed in the browser).
+
+### 12.9 Extension screenshot checklist (after preparation in section 10; extra students `student.a2`, `student.a3` exist in the launcher)
+
+| # | Filename | Route | Role | Steps |
+| --- | --- | --- | --- | --- |
+| 1 | `m5x-01-group-registration.png` | `/student/registrations` | student.a | New registration with member student.a2 |
+| 2 | `m5x-02-member-confirm.png` | `/student/registrations` | student.a2 | Confirm participation alert |
+| 3 | `m5x-03-approval-blocked.png` | `/lecturer/registrations` | lecturer.a | Approve before confirmation: blocked message |
+| 4 | `m5x-04-group-project-snapshot.png` | `/university/projects` | admin.a | Group project, two students, snapshot v1 (publish v2 before approving to show pinning) |
+| 5 | `m5x-05-withdraw-dialog.png` | `/student/registrations` | student.a | Withdraw confirmation dialog |
+| 6 | `m5x-06-cancel-project.png` | `/university/projects` | admin.a | Cancel dialog with reason, then CANCELLED alert |
+| 7 | `m5x-07-graduated-notice.png` | `/student/registrations` | student of a COMPLETED project (set status via SQL on the disposable DB) | Notice and disabled button |
+| 8 | `m5x-08-direct-group-creation.png` | `/university/projects` | admin.a | New project with two students in a term without Topic Registration |
+
 ## 11. Known limitations
 
-- One student per project, one project per student per term; no group UI, no project editing, cancellation or withdrawal of registrations.
+- Group size is capped at 5 (technical, D-026); members cannot be changed after submission; a declined member means withdraw and resubmit. No notifications, so members find the confirmation on their Registrations page.
+- Withdrawal and cancellation are blocked in CLOSED terms (D-027); cancellation requests are external; no project editing.
+- Graduation is derived from COMPLETED projects; the completion workflow is a later milestone (D-028). The extension migration is pending owner approval for Supabase Development.
 - Direct creation is strictly limited to terms where TOPIC_REGISTRATION is disabled or absent (D-025); owner-accepted.
 - Reviewer fallback to University Admin and the lecturer-approval semantics are provisional (D-024, OQ-016); owner-accepted.
 - Reviewer assignment is by the student's preferred lecturer only; there is no allocation or queue policy.

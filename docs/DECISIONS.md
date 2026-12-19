@@ -357,4 +357,17 @@ SEED_EXPECTED_PROJECT_REF=<dev-project-ref> npm run db:bootstrap-admin:apply    
 ## D-025: Direct project creation (Milestone 5, ACCEPTED by the owner 2026-12-19)
 
 - `POST /projects` (UNIVERSITY_ADMIN) is allowed only when the term's published configuration has TOPIC_REGISTRATION disabled or absent (AGENTS.md section 6, strict reading); otherwise `DIRECT_CREATION_NOT_ALLOWED`. Source ADMIN_CREATED; the snapshot is copied from the configuration published at creation time. It needs an active student, 1 to 5 active lecturers of the same university, and no existing project or open registration for the student.
-- Projects have no edit, cancel or group UI in this milestone.
+- Projects have no edit UI in this milestone. (Group creation and cancellation were added by D-026 and D-027.)
+
+## D-026: Group registration and membership (Milestone 5 extension, owner-approved 2026-12-19)
+
+- Supersedes "one student per project" (D-023, D-025, OQ-011). A registration or project has 1 to 5 students (the cap is a technical limit, not a university rule). The submitting student is the representative and is auto-CONFIRMED; other members must CONFIRM (`POST /registrations/:id/respond`) before approval (`MEMBERS_NOT_CONFIRMED`). Only the representative resubmits or withdraws; members are fixed at submission.
+- Rule: one active registration or project per student per term, enforced by partial unique indexes on `registration_members.is_active` and `project_students.is_active` (maintained by triggers). Rejected or withdrawn registrations and cancelled projects release the students but are never deleted. `registration_members` is added; `project_students` is reused. Approval creates one project, all memberships, supervisors and one shared snapshot atomically.
+
+## D-027: Withdrawal and cancellation (Milestone 5 extension)
+
+- WITHDRAWN registrations: representative only, from PENDING or REVISION_REQUESTED, `SELECT ... FOR UPDATE` serializes against approval. Cancellation: University Admin of the same university only, for non-terminal projects, non-empty reason, records `cancelled_at` and `cancelled_by`; students request it externally. Cancelled projects are read-only (DB guard and `assertProjectActive`). Assumption (needs owner confirmation): both actions are blocked in CLOSED terms, consistent with the existing CLOSED-term restrictions.
+
+## D-028: Graduation eligibility (Milestone 5 extension)
+
+- Graduated = has a `project_students` row on a COMPLETED project (derived, no stored flag). Enforced in `assertStudentsEligible` (submit, resubmit, approval, direct creation) and by the DB function `assert_not_graduated`. Accounts stay active; history stays readable; the Student UI shows a notice and disables New registration. The completion workflow is not implemented; tests set COMPLETED through SQL in disposable databases. Migration `20261222120000_group_registration_withdrawal_cancellation` is additive and not yet applied to Supabase Development.

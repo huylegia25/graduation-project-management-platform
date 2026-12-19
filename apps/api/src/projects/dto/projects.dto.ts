@@ -26,6 +26,36 @@ export const REVIEW_DECISIONS = [
 ] as const;
 export type ReviewDecision = (typeof REVIEW_DECISIONS)[number];
 
+/** Technical upper bound for a group (representative included); no policy limit is defined. */
+export const MAX_GROUP_MEMBERS = 5;
+
+export const MEMBER_RESPONSES = ['CONFIRM', 'DECLINE'] as const;
+export type MemberResponse = (typeof MEMBER_RESPONSES)[number];
+
+export class RespondMembershipDto {
+  @ApiProperty({ enum: MEMBER_RESPONSES })
+  @IsIn(MEMBER_RESPONSES)
+  decision!: MemberResponse;
+}
+
+export class WithdrawRegistrationDto {
+  @ApiPropertyOptional({ maxLength: 2000 })
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(2000)
+  comment?: string;
+}
+
+export class CancelProjectDto {
+  @ApiProperty({ maxLength: 2000 })
+  @Transform(trim)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(2000)
+  reason!: string;
+}
+
 export class SubmitRegistrationDto {
   @ApiProperty({ format: 'uuid' })
   @IsUUID()
@@ -53,6 +83,19 @@ export class SubmitRegistrationDto {
   @IsOptional()
   @IsUUID()
   preferredLecturerId?: string;
+
+  @ApiPropertyOptional({
+    type: [String],
+    maxItems: 4,
+    description:
+      'Other students of a group registration (the submitter is the representative). Omit for an individual registration.',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_GROUP_MEMBERS - 1)
+  @ArrayUnique()
+  @IsUUID('all', { each: true })
+  memberStudentIds?: string[];
 }
 
 export class ResubmitRegistrationDto {
@@ -120,9 +163,18 @@ export class CreateProjectDto {
   @MaxLength(4000)
   description?: string;
 
-  @ApiProperty({ format: 'uuid' })
-  @IsUUID()
-  studentId!: string;
+  @ApiProperty({
+    type: [String],
+    minItems: 1,
+    maxItems: MAX_GROUP_MEMBERS,
+    format: 'uuid',
+  })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(MAX_GROUP_MEMBERS)
+  @ArrayUnique()
+  @IsUUID('all', { each: true })
+  studentIds!: string[];
 
   @ApiProperty({ type: [String], minItems: 1, maxItems: 5 })
   @IsArray()
@@ -158,11 +210,18 @@ class ListQueryDto {
 
 export class RegistrationListQueryDto extends ListQueryDto {
   @ApiPropertyOptional({
-    enum: ['PENDING', 'REVISION_REQUESTED', 'APPROVED', 'REJECTED'],
+    enum: [
+      'PENDING',
+      'REVISION_REQUESTED',
+      'APPROVED',
+      'REJECTED',
+      'WITHDRAWN',
+    ],
   })
   @IsOptional()
-  @IsIn(['PENDING', 'REVISION_REQUESTED', 'APPROVED', 'REJECTED'])
-  status?: 'PENDING' | 'REVISION_REQUESTED' | 'APPROVED' | 'REJECTED';
+  @IsIn(['PENDING', 'REVISION_REQUESTED', 'APPROVED', 'REJECTED', 'WITHDRAWN'])
+  status?:
+    'PENDING' | 'REVISION_REQUESTED' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN';
 }
 
 export class ProjectListQueryDto extends ListQueryDto {

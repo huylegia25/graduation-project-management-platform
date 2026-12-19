@@ -174,7 +174,7 @@ describe('Milestone 5 registrations, projects and snapshots (disposable PostgreS
       const direct = await call('post', '/projects', adminA.token, {
         termId: term,
         title: 'P',
-        studentId: s.id,
+        studentIds: [s.id],
         supervisorIds: [lecturerA.id],
       });
       expect(direct.status).toBe(409);
@@ -490,7 +490,7 @@ describe('Milestone 5 registrations, projects and snapshots (disposable PostgreS
       const direct = await call('post', '/projects', adminA.token, {
         termId: term,
         title: 'P',
-        studentId: s.id,
+        studentIds: [s.id],
         supervisorIds: [lecturerA.id],
       });
       expect(direct.body.code).toBe('TERM_CLOSED');
@@ -509,7 +509,7 @@ describe('Milestone 5 registrations, projects and snapshots (disposable PostgreS
       const direct = await call('post', '/projects', adminA.token, {
         termId: term,
         title: 'Admin created',
-        studentId: s.id,
+        studentIds: [s.id],
         supervisorIds: [lecturerA.id, lecturerA2.id],
       });
       expect(direct.status).toBe(201);
@@ -526,7 +526,7 @@ describe('Milestone 5 registrations, projects and snapshots (disposable PostgreS
       const duplicate = await call('post', '/projects', adminA.token, {
         termId: term,
         title: 'Again',
-        studentId: s.id,
+        studentIds: [s.id],
         supervisorIds: [lecturerA.id],
       });
       expect(duplicate.body.code).toBe('STUDENT_ALREADY_HAS_PROJECT');
@@ -538,7 +538,7 @@ describe('Milestone 5 registrations, projects and snapshots (disposable PostgreS
       const res = await call('post', '/projects', adminA.token, {
         termId: term,
         title: 'P',
-        studentId: (await student()).id,
+        studentIds: [(await student()).id],
         supervisorIds: [lecturerA.id],
       });
       expect(res.status).toBe(409);
@@ -554,7 +554,7 @@ describe('Milestone 5 registrations, projects and snapshots (disposable PostgreS
       const created = await call('post', '/projects', adminA.token, {
         termId: term,
         title: 'Iso',
-        studentId: s.id,
+        studentIds: [s.id],
         supervisorIds: [lecturerA.id],
       });
       const id = created.body.id as string;
@@ -580,11 +580,15 @@ describe('Milestone 5 registrations, projects and snapshots (disposable PostgreS
       const termB = await newTerm(uniB);
       await publish(adminB.token, termB, [TOPIC_OFF]);
       for (const body of [
-        { termId: termB, studentId: s.id, supervisorIds: [lecturerA.id] },
-        { termId: term, studentId: studentB.id, supervisorIds: [lecturerA.id] },
+        { termId: termB, studentIds: [s.id], supervisorIds: [lecturerA.id] },
         {
           termId: term,
-          studentId: s.id,
+          studentIds: [studentB.id],
+          supervisorIds: [lecturerA.id],
+        },
+        {
+          termId: term,
+          studentIds: [s.id],
           supervisorIds: [(await actor('LECTURER', uniB, 'lect-b2')).id],
         },
       ]) {
@@ -600,7 +604,7 @@ describe('Milestone 5 registrations, projects and snapshots (disposable PostgreS
             await call('post', '/projects', token, {
               termId: term,
               title: 'x',
-              studentId: s.id,
+              studentIds: [s.id],
               supervisorIds: [lecturerA.id],
             })
           ).status,

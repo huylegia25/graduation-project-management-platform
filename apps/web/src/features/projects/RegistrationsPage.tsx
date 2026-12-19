@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import {
   Alert,
+  Autocomplete,
   Box,
   Button,
   Chip,
@@ -39,12 +40,14 @@ const REGISTRATION_LABEL: Record<RegistrationStatus, string> = {
   REVISION_REQUESTED: 'Revision requested',
   APPROVED: 'Approved',
   REJECTED: 'Rejected',
+  WITHDRAWN: 'Withdrawn',
 }
 const REGISTRATION_COLOR = {
   PENDING: 'info',
   REVISION_REQUESTED: 'warning',
   APPROVED: 'success',
   REJECTED: 'error',
+  WITHDRAWN: 'default',
 } as const
 
 const EVENT_LABEL: Record<string, string> = {
@@ -53,7 +56,10 @@ const EVENT_LABEL: Record<string, string> = {
   REVISION_REQUESTED: 'Revision requested',
   APPROVED: 'Approved',
   REJECTED: 'Rejected',
+  WITHDRAWN: 'Withdrawn',
 }
+
+const MEMBER_COLOR = { PENDING: 'warning', CONFIRMED: 'success', DECLINED: 'error' } as const
 
 interface Lecturer {
   id: string
@@ -67,6 +73,7 @@ function NewRegistrationDialog({ onClose, onDone }: { onClose: () => void; onDon
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [lecturerId, setLecturerId] = useState('')
+  const [memberIds, setMemberIds] = useState<string[]>([])
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -99,6 +106,7 @@ function NewRegistrationDialog({ onClose, onDone }: { onClose: () => void; onDon
       title,
       description,
       ...(lecturerId ? { preferredLecturerId: lecturerId } : {}),
+      ...(memberIds.length > 0 ? { memberStudentIds: memberIds } : {}),
     })
     setBusy(false)
     if (result.ok) onDone()
@@ -113,7 +121,10 @@ function NewRegistrationDialog({ onClose, onDone }: { onClose: () => void; onDon
         <Stack spacing={2} sx={{ pt: 1 }}>
           {loadError && <Alert severity="error">{loadError}</Alert>}
           {!options && !loadError && <CircularProgress aria-label="Loading" />}
-          {options && available.length === 0 && (
+          {options?.graduated && (
+            <Alert severity="info">You have completed a graduation project and cannot register for another.</Alert>
+          )}
+          {options && !options.graduated && available.length === 0 && (
             <Alert severity="info">
               No term currently accepts online topic registration. Ask your university administrator.
             </Alert>
@@ -123,7 +134,7 @@ function NewRegistrationDialog({ onClose, onDone }: { onClose: () => void; onDon
               {error}
             </Alert>
           )}
-          {options && available.length > 0 && (
+          {options && !options.graduated && available.length > 0 && (
             <>
               <TextField select label="Academic term" value={termId} onChange={(e) => setTermId(e.target.value)}>
                 {available.map((t) => (
@@ -148,6 +159,22 @@ function NewRegistrationDialog({ onClose, onDone }: { onClose: () => void; onDon
                   </MenuItem>
                 ))}
               </TextField>
+              <Autocomplete
+                multiple
+                disableCloseOnSelect
+                options={options.students}
+                value={options.students.filter((s) => memberIds.includes(s.id))}
+                getOptionLabel={(s) => `${s.fullName} (${s.email})`}
+                isOptionEqualToValue={(a, b) => a.id === b.id}
+                onChange={(_, selected) => setMemberIds(selected.slice(0, 4).map((s) => s.id))}
+                renderInput={(params) => (
+                  <TextField
+                    {...params}
+                    label="Group members (optional)"
+                    helperText="You are the group representative. Each member must confirm before approval. Up to 4 members."
+                  />
+                )}
+              />
             </>
           )}
         </Stack>
@@ -156,7 +183,7 @@ function NewRegistrationDialog({ onClose, onDone }: { onClose: () => void; onDon
         <Button onClick={onClose} disabled={busy}>
           Cancel
         </Button>
-        <Button variant="contained" onClick={() => void submit()} disabled={busy || available.length === 0}>
+        <Button variant="contained" onClick={() => void submit()} disabled={busy || available.length === 0 || !!options?.graduated}>
           Submit registration
         </Button>
       </DialogActions>
@@ -185,6 +212,7 @@ function RegistrationDialog({ id, role, onClose, onChanged }: DetailProps) {
   const [error, setError] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [confirmWithdraw, setConfirmWithdraw] = useState(false)
 
   useEffect(() => {
     let current = true
@@ -304,10 +332,49 @@ function RegistrationDialog({ id, role, onClose, onChanged }: DetailProps) {
               </Stack>
               <Typography sx={{ whiteSpace: 'pre-wrap' }}>{detail.description}</Typography>
               <Typography color="text.secondary" variant="body2">
-                Student: {detail.student.fullName} ({detail.student.email}) · Term: {detail.term.name} · Preferred lecturer:{' '}
+                Representative: {detail.student.fullName} ({detail.student.email}) · Term: {detail.term.name} · Preferred lecturer:{' '}
                 {detail.preferredLecturer?.fullName ?? 'none'} · Lecturer approval{' '}
                 {detail.rules.lecturerApprovalRequired ? 'required' : 'not required (admin reviews)'}
               </Typography>
+
+              <Box component="section" aria-label="Members">
+                <Typography variant="subtitle2">
+                  {detail.members.length > 1 ? `Group members (${detail.members.length})` : 'Student'}
+                </Typography>
+                <Stack direction="row" spacing={1} sx={{ mt: 1, flexWrap: 'wrap', gap: 1 }}>
+                  {detail.members.map((m) => (
+                    <Chip
+                      key={m.id}
+                      size="small"
+                      color={MEMBER_COLOR[m.status]}
+                      variant="outlined"
+                      label={`${m.fullName}${m.isRepresentative ? ' (representative)' : ''} · ${m.status.toLowerCase()}`}
+                    />
+                  ))}
+                </Stack>
+              </Box>
+
+              {role === 'STUDENT' && detail.canRespond && (
+                <Alert
+                  severity="info"
+                  action={
+                    <Stack direction="row" spacing={1}>
+                      <Button size="small" variant="contained" disabled={busy} onClick={() => void act(() => registrationsApi.respond(id, { decision: 'CONFIRM' }), 'Participation confirmed.')}>
+                        Confirm
+                      </Button>
+                      <Button size="small" color="error" disabled={busy} onClick={() => void act(() => registrationsApi.respond(id, { decision: 'DECLINE' }), 'Participation declined.')}>
+                        Decline
+                      </Button>
+                    </Stack>
+                  }
+                >
+                  You were added to this group registration. Confirm your participation.
+                </Alert>
+              )}
+
+              {role !== 'STUDENT' && detail.status === 'PENDING' && !detail.allMembersConfirmed && (
+                <Alert severity="warning">Approval is blocked until every group member confirms.</Alert>
+              )}
 
               <Box component="section" aria-label="History">
                 <Typography variant="subtitle2">History</Typography>
@@ -381,8 +448,37 @@ function RegistrationDialog({ id, role, onClose, onChanged }: DetailProps) {
         </Stack>
       </DialogContent>
       <DialogActions>
+        {detail?.canWithdraw && role === 'STUDENT' && (
+          <Button color="error" disabled={busy} onClick={() => setConfirmWithdraw(true)} sx={{ mr: 'auto' }}>
+            Withdraw registration
+          </Button>
+        )}
         <Button onClick={onClose}>Close</Button>
       </DialogActions>
+      {confirmWithdraw && (
+        <Dialog open onClose={() => setConfirmWithdraw(false)}>
+          <DialogTitle>Withdraw this registration?</DialogTitle>
+          <DialogContent>
+            <Typography>
+              The whole {detail && detail.members.length > 1 ? 'group ' : ''}registration will be withdrawn for every member. It stays in the
+              history and cannot be approved afterwards. You may register again.
+            </Typography>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setConfirmWithdraw(false)}>Keep registration</Button>
+            <Button
+              color="error"
+              variant="contained"
+              onClick={() => {
+                setConfirmWithdraw(false)
+                void act(() => registrationsApi.withdraw(id, {}), 'Registration withdrawn.')
+              }}
+            >
+              Withdraw
+            </Button>
+          </DialogActions>
+        </Dialog>
+      )}
     </Dialog>
   )
 }
@@ -395,6 +491,17 @@ export function RegistrationsPage() {
   const [page, setPage] = useState(1)
   const [selected, setSelected] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
+  const [graduated, setGraduated] = useState(false)
+  useEffect(() => {
+    if (role !== 'STUDENT') return
+    let current = true
+    void registrationsApi.options().then((result) => {
+      if (current && result.ok) setGraduated(result.data.graduated)
+    })
+    return () => {
+      current = false
+    }
+  }, [role])
   const list = useList(
     () => registrationsApi.list({ page, pageSize: PAGE_SIZE, status }),
     [page, status],
@@ -414,12 +521,17 @@ export function RegistrationsPage() {
         subtitle={subtitle}
         action={
           role === 'STUDENT' ? (
-            <Button variant="contained" onClick={() => setCreating(true)}>
+            <Button variant="contained" onClick={() => setCreating(true)} disabled={graduated}>
               New registration
             </Button>
           ) : undefined
         }
       />
+      {graduated && (
+        <Alert severity="info">
+          Graduation completed: you have finished a graduation project. Your records stay available read-only and new registrations are disabled.
+        </Alert>
+      )}
       <Paper variant="outlined" sx={{ p: 2 }}>
         <TextField select label="Status" size="small" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1) }} sx={{ minWidth: 200 }}>
           <MenuItem value="">All</MenuItem>

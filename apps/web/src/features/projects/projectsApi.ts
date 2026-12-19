@@ -2,7 +2,7 @@ import type { ApiResult } from '../auth/authTypes'
 import { getOne, getPage, mutate, type Page, type Query } from '../admin/adminApi'
 
 /** Contracts mirrored from apps/api/src/projects. */
-export type RegistrationStatus = 'PENDING' | 'REVISION_REQUESTED' | 'APPROVED' | 'REJECTED'
+export type RegistrationStatus = 'PENDING' | 'REVISION_REQUESTED' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN'
 export type ProjectStatus = 'IN_PROGRESS' | 'UNDER_REVIEW' | 'COMPLETED' | 'CANCELLED'
 export type ReviewDecision = 'APPROVE' | 'REJECT' | 'REQUEST_REVISION'
 
@@ -25,6 +25,16 @@ export interface RegistrationRecord {
   workflowStatus: string
   rules: TopicRules
   canReview: boolean
+  canWithdraw: boolean
+  canRespond: boolean
+  allMembersConfirmed: boolean
+  members: {
+    id: string
+    fullName: string
+    email: string
+    status: 'PENDING' | 'CONFIRMED' | 'DECLINED'
+    isRepresentative: boolean
+  }[]
   createdAt: string
   updatedAt: string
 }
@@ -53,6 +63,8 @@ export interface RegistrationOptions {
     requireLecturerPreference: boolean
   }[]
   lecturers: { id: string; fullName: string }[]
+  students: { id: string; fullName: string; email: string }[]
+  graduated: boolean
 }
 
 export interface ProjectRecord {
@@ -65,6 +77,13 @@ export interface ProjectRecord {
   students: { id: string; fullName: string; email: string }[]
   supervisors: { id: string; fullName: string; email: string }[]
   workflowVersion: number | null
+  readOnly: boolean
+  canCancel: boolean
+  cancellation: {
+    reason: string
+    cancelledAt: string
+    cancelledBy: { id: string; fullName: string } | null
+  } | null
   createdAt: string
 }
 
@@ -92,12 +111,15 @@ export const registrationsApi = {
   submit: (body: unknown) => mutate('POST', '/registrations', body),
   resubmit: (id: string, body: unknown) => mutate('POST', `/registrations/${id}/resubmit`, body),
   review: (id: string, body: unknown) => mutate('POST', `/registrations/${id}/review`, body),
+  withdraw: (id: string, body: unknown) => mutate('POST', `/registrations/${id}/withdraw`, body),
+  respond: (id: string, body: unknown) => mutate('POST', `/registrations/${id}/respond`, body),
 }
 
 export const projectsApi = {
   list: (query: Query): Promise<ApiResult<Page<ProjectRecord>>> => getPage<ProjectRecord>('/projects', query),
   get: (id: string) => getOne<ProjectDetail>(`/projects/${id}`),
   create: (body: unknown) => mutate('POST', '/projects', body),
+  cancel: (id: string, body: unknown) => mutate('POST', `/projects/${id}/cancel`, body),
 }
 
 const CODE_TEXT: Record<string, string> = {
@@ -109,6 +131,12 @@ const CODE_TEXT: Record<string, string> = {
   STUDENT_ALREADY_HAS_PROJECT: 'This student already has a project in the term.',
   OPEN_REGISTRATION_EXISTS: 'This student already has an open registration in the term.',
   REGISTRATION_NOT_REVIEWABLE: 'This registration can no longer be changed this way. Reload the list.',
+  REGISTRATION_NOT_WITHDRAWABLE: 'This registration can no longer be withdrawn. Reload the list.',
+  MEMBER_RESPONSE_NOT_ALLOWED: 'You cannot respond to this registration at the moment.',
+  MEMBERS_NOT_CONFIRMED: 'Every group member must confirm participation before approval.',
+  STUDENT_GRADUATED: 'A student who already completed a graduation project cannot register for another.',
+  PROJECT_NOT_CANCELLABLE: 'This project is already completed or cancelled and cannot be cancelled.',
+  PROJECT_READ_ONLY: 'This project is read-only.',
 }
 
 /** Safe, user-facing text for a failed registration or project request. */
