@@ -203,7 +203,7 @@ export class ProjectCompletionService {
    * registrations or approvals of the same students are serialized against it.
    */
   async complete(actor: Actor, projectId: string): Promise<CompletionView> {
-    await this.database.getClient().$transaction(async (tx) => {
+    const completeProject = async (tx: Prisma.TransactionClient) => {
       await this.assertEditable(tx, actor, projectId);
       await lockProject(tx, actor, projectId);
       await tx.$queryRaw`
@@ -238,6 +238,11 @@ export class ProjectCompletionService {
         entityId: projectId,
       });
       await notifyProject(tx, actor, projectId, 'Project completed.', true);
+    };
+    // Eligibility, the status change, audit and notices share this transaction.
+    // Hosted pooler round trips can exceed Prisma's default five-second budget.
+    await this.database.getClient().$transaction(completeProject, {
+      timeout: 15_000,
     });
     return this.get(actor, projectId);
   }
