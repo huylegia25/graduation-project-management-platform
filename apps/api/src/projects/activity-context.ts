@@ -2,7 +2,7 @@ import { NotFoundException } from '@nestjs/common';
 import type { Prisma } from '../generated/prisma/client.js';
 import { scopeToUniversity, type Actor } from '../authorization/index.js';
 import { CodedConflictException, ERROR_CODES } from '../common/error-codes.js';
-import { isTerminalProject } from './eligibility.js';
+import { graduatedStudentIds, isTerminalProject } from './eligibility.js';
 import type { Client } from './project-workflow.js';
 
 export const PROGRESS_REPORTING = 'PROGRESS_REPORTING';
@@ -24,6 +24,8 @@ export interface ActivityContext {
   settings: unknown;
   isActiveStudent: boolean;
   isSupervisor: boolean;
+  /** The calling student already completed a graduation project (read-only for them). */
+  isGraduated: boolean;
 }
 
 /** Projects the caller may see: members, supervisors, or any project of the tenant for the admin. */
@@ -78,6 +80,9 @@ export async function loadActivity(
   if (!snapshot || !component || !component.isEnabled) {
     throw new CodedConflictException(ERROR_CODES.COMPONENT_DISABLED);
   }
+  const isGraduated =
+    actor.role === 'STUDENT' &&
+    (await graduatedStudentIds(client, [actor.userId])).size > 0;
   return {
     projectId: project.id,
     universityId: project.universityId,
@@ -90,19 +95,28 @@ export async function loadActivity(
     isSupervisor: project.supervisors.some(
       (s) => s.lecturerId === actor.userId,
     ),
+    isGraduated,
   };
 }
 
-/** COMPLETED and CANCELLED projects and CLOSED terms accept no new submissions or reviews. */
+/**
+ * COMPLETED and CANCELLED projects, CLOSED terms and graduated students accept no new
+ * submissions or confirmations (reads stay allowed).
+ */
 export function isMutable(context: ActivityContext): boolean {
   return (
-    !isTerminalProject(context.projectStatus) && context.termStatus !== 'CLOSED'
+    !isTerminalProject(context.projectStatus) &&
+    context.termStatus !== 'CLOSED' &&
+    !context.isGraduated
   );
 }
 
 export function assertMutable(context: ActivityContext): void {
   if (isTerminalProject(context.projectStatus)) {
     throw new CodedConflictException(ERROR_CODES.PROJECT_READ_ONLY);
+  }
+  if (context.isGraduated) {
+    throw new CodedConflictException(ERROR_CODES.STUDENT_GRADUATED);
   }
   if (context.termStatus === 'CLOSED') {
     throw new CodedConflictException(ERROR_CODES.TERM_CLOSED);
@@ -115,11 +129,14 @@ export async function lockProject(
   actor: Actor,
   projectId: string,
 ): Promise<void> {
-  const locked = await client.$queryRaw<{ id: string }[]>`
-    SELECT "id" FROM "projects"
+  const locked = await client.$queryRaw<{ status: string }[]>`
+    SELECT "status" FROM "projects"
      WHERE "id" = ${projectId}::uuid AND "university_id" = ${actor.tenant.universityId}::uuid
        FOR UPDATE`;
-  if (locked.length === 0) {
+  if (!locked[0]) {
     throw new NotFoundException();
+  }
+  if (isTerminalProject(locked[0].status)) {
+    throw new CodedConflictException(ERROR_CODES.PROJECT_READ_ONLY);
   }
 }

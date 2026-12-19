@@ -3,6 +3,7 @@ import { Prisma } from '../generated/prisma/client.js';
 import type { Actor } from '../authorization/index.js';
 import { CodedConflictException, ERROR_CODES } from '../common/error-codes.js';
 import { DatabaseService } from '../database/database.service.js';
+import { lockEligibleStudents } from './eligibility.js';
 import {
   ACTIVITY_CLOCK,
   assertMutable,
@@ -202,6 +203,7 @@ export class ProgressReportsService {
 
         const rules = rulesOf(context);
         await lockProject(tx, actor, projectId);
+        await lockEligibleStudents(tx, actor.tenant, [actor.userId]);
         const now = this.now();
         const current = currentPeriodNumber(
           context.snapshotCreatedAt,

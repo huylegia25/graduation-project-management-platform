@@ -25,6 +25,7 @@ import type {
 import {
   assertStudentsEligible,
   graduatedStudentIds,
+  lockEligibleStudents,
   OPEN_REGISTRATION_STATUSES,
 } from './eligibility.js';
 import {
@@ -144,7 +145,7 @@ function rulesOf(row: Row) {
 const isOpen = (status: string): boolean =>
   (OPEN_REGISTRATION_STATUSES as readonly string[]).includes(status);
 
-function toView(row: Row, actor: Actor): RegistrationView {
+function toView(row: Row, actor: Actor, graduated: boolean): RegistrationView {
   const openTerm = row.term.status !== 'CLOSED';
   const mine = row.members.find((m) => m.studentId === actor.userId);
   return {
@@ -169,10 +170,12 @@ function toView(row: Row, actor: Actor): RegistrationView {
     canReview: reviewable(row, actor),
     canWithdraw:
       actor.role === 'STUDENT' &&
+      !graduated &&
       row.studentId === actor.userId &&
       isOpen(row.status),
     canRespond:
       actor.role === 'STUDENT' &&
+      !graduated &&
       mine?.status === 'PENDING' &&
       mine.isActive &&
       isOpen(row.status) &&
@@ -275,7 +278,7 @@ export class RegistrationsService {
       ...(query.termId ? { academicTermId: query.termId } : {}),
     });
     const client = this.database.getClient();
-    const [total, rows] = await Promise.all([
+    const [total, rows, graduated] = await Promise.all([
       client.registrationRequest.count({ where }),
       client.registrationRequest.findMany({
         where,
@@ -284,9 +287,10 @@ export class RegistrationsService {
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
+      this.isGraduated(client, actor),
     ]);
     return {
-      items: rows.map((row) => toView(row, actor)),
+      items: rows.map((row) => toView(row, actor, graduated)),
       total,
       page,
       pageSize,
@@ -309,7 +313,7 @@ export class RegistrationsService {
       throw new NotFoundException();
     }
     return {
-      ...toView(row, actor),
+      ...toView(row, actor, await this.isGraduated(client, actor)),
       events: row.events.map((e) => ({
         id: e.id,
         type: e.eventType,
@@ -625,6 +629,7 @@ export class RegistrationsService {
             ERROR_CODES.REGISTRATION_NOT_WITHDRAWABLE,
           );
         }
+        await lockEligibleStudents(tx, tenant, [actor.userId]);
         // Administrative cleanup exception: withdrawal is allowed in a CLOSED term.
         await tx.registrationRequest.update({
           where: { id },
@@ -678,6 +683,8 @@ export class RegistrationsService {
             row.academicTermId,
             { excludeRequestId: id },
           );
+        } else {
+          await lockEligibleStudents(tx, tenant, [actor.userId]);
         }
         await tx.registrationMember.update({
           where: {
@@ -694,6 +701,13 @@ export class RegistrationsService {
     } catch (error) {
       this.fail(error);
     }
+  }
+
+  private async isGraduated(client: Client, actor: Actor): Promise<boolean> {
+    return (
+      actor.role === 'STUDENT' &&
+      (await graduatedStudentIds(client, [actor.userId])).size > 0
+    );
   }
 
   private visibleWhere(

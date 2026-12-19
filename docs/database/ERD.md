@@ -178,4 +178,8 @@ Full diagram and rules: [../reports/MILESTONE_5_EVIDENCE.md](../reports/MILESTON
 ## Milestone 6 addition: progress reports and final documents
 
 Diagram: [../reports/MILESTONE_6_EVIDENCE.md](../reports/MILESTONE_6_EVIDENCE.md#4-database-design). Migration `20261223120000_progress_reports_and_final_documents` adds `progress_reports`, `progress_report_versions`, `progress_report_reviews`, `project_documents`, `project_document_reviews` and the enums `submission_status`, `review_decision`, `document_file_type`. Not applied to any hosted database yet.
+
+## Milestone 7 addition: evaluation and completion
+
+Diagram: [../reports/MILESTONE_7_EVIDENCE.md](../reports/MILESTONE_7_EVIDENCE.md#4-database-design). Migration `20261224120000_project_evaluation_and_completion` adds `projects.completed_at` / `completed_by`, `project_evaluations`, `project_completion_confirmations` and `audit_logs`. Not applied to any hosted database.
 ```

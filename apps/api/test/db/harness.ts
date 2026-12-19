@@ -196,6 +196,7 @@ export const MIGRATION_7 =
   '20261222120000_group_registration_withdrawal_cancellation';
 export const MIGRATION_8 =
   '20261223120000_progress_reports_and_final_documents';
+export const MIGRATION_9 = '20261224120000_project_evaluation_and_completion';
 
 export function migrationDirectories(): string[] {
   return readdirSync(MIGRATIONS_DIR, { withFileTypes: true })

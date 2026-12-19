@@ -4,6 +4,7 @@ import {
   IsIn,
   IsInt,
   IsString,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -49,4 +50,32 @@ export class ReviewSubmissionDto {
   @MinLength(1)
   @MaxLength(4000)
   feedback?: string;
+}
+
+export class RecordEvaluationDto {
+  @ApiProperty({
+    example: '2026-12-20',
+    description: 'Defense date (YYYY-MM-DD).',
+  })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  defenseDate!: string;
+
+  @ApiProperty({
+    maxLength: 100,
+    description:
+      'Official result as recorded by the university (free text, no platform grading scale).',
+  })
+  @Transform(trim)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(100)
+  result!: string;
+
+  @ApiPropertyOptional({ maxLength: 4000 })
+  @ValidateIf((o: RecordEvaluationDto) => o.comments !== undefined)
+  @Transform(trim)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(4000)
+  comments?: string;
 }

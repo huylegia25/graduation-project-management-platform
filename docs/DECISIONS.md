@@ -387,3 +387,17 @@ SEED_EXPECTED_PROJECT_REF=<dev-project-ref> npm run db:bootstrap-admin:apply    
 ## D-032: Completion deferred (Milestone 6)
 
 - Project completion, evaluation and notifications stay in Milestone 7 (AGENTS.md roadmap, OQ-019). The graduation restriction (D-028) is untouched and tested via SQL-set COMPLETED projects. Migration `20261223120000_progress_reports_and_final_documents` is additive and not applied to any hosted database.
+
+## D-033: Evaluation and completion rules (Milestone 7)
+
+- UNIVERSITY_ADMIN records evaluations and completes projects (owner-approved for Milestone 7; the roles are the constants `EVALUATOR_ROLE` and `COMPLETION_ROLE`). An evaluation has a defense date, a free-text result and optional comments; no grading scale, weights or thresholds. Versions are append-only; the highest version is current.
+- Completion requirements come only from the project's immutable workflow snapshot. PROGRESS_REPORTING enabled: at least one report and all reports APPROVED (missed periods cannot be submitted and would otherwise block completion forever). FINAL_DOCUMENT_SUBMISSION enabled: the latest version is APPROVED. PROJECT_COMPLETION enabled: its flags add recorded evaluation, all active students confirmed and all supervisors confirmed. If PROJECT_COMPLETION is disabled, those three do not apply and the admin may still complete. Both confirmations may be disabled together (OQ-019).
+- Each student or supervisor confirms once; confirmation is refused when not required by the snapshot. Completion is refused (409 `COMPLETION_REQUIREMENTS_NOT_MET`) until every applicable requirement is met, and in CANCELLED/COMPLETED projects (`PROJECT_READ_ONLY`) or CLOSED terms (`TERM_CLOSED`). Completion locks the project and student rows and rechecks in one transaction. A database trigger forbids leaving COMPLETED.
+
+## D-034: Graduation restriction reuse (Milestone 7)
+
+- `COMPLETED` status remains the single source of graduation (D-028, `eligibility.ts`; no new flag). Graduated students keep sign-in, password changes and authorized history access. Student academic writes are refused across terms, including writes to other active projects. Approval and direct creation recheck every group member. Other projects keep their existing status and University Admin handles cleanup. COMPLETED is terminal.
+
+## D-035: Audit log (Milestone 7)
+
+- Minimal append-only `audit_logs` (tenant-scoped, composite FK) written in the same transaction for evaluation, confirmation, completion and project cancellation. No UI. Notifications stay deferred.

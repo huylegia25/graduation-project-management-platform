@@ -73,6 +73,31 @@ export interface DocumentsRecord {
   documents: DocumentRecord[]
 }
 
+export interface EvaluationRecord {
+  versionNumber: number
+  defenseDate: string
+  result: string
+  comments: string | null
+  recordedBy: { id: string; fullName: string }
+  createdAt: string
+}
+
+export interface CompletionRecord {
+  projectStatus: string
+  readOnly: boolean
+  completedAt: string | null
+  completedBy: { id: string; fullName: string } | null
+  requirements: { key: string; met: boolean; detail: string }[]
+  eligible: boolean
+  evaluation: EvaluationRecord | null
+  evaluationHistory: EvaluationRecord[]
+  confirmations: { userId: string; fullName: string; role: 'STUDENT' | 'LECTURER'; confirmedAt: string | null }[]
+  canEvaluate: boolean
+  canConfirm: boolean
+  canComplete: boolean
+  graduated: boolean
+}
+
 const base = (projectId: string) => `/projects/${projectId}`
 
 export const activitiesApi = {
@@ -81,6 +106,11 @@ export const activitiesApi = {
     mutate('POST', `${base(projectId)}/progress-reports`, { periodNumber, content }),
   reviewReport: (projectId: string, reportId: string, body: unknown) =>
     mutate('POST', `${base(projectId)}/progress-reports/${reportId}/review`, body),
+  completion: (projectId: string) => getOne<CompletionRecord>(`${base(projectId)}/completion`),
+  recordEvaluation: (projectId: string, body: { defenseDate: string; result: string; comments?: string }) =>
+    mutate('POST', `${base(projectId)}/evaluations`, body),
+  confirmCompletion: (projectId: string) => mutate('POST', `${base(projectId)}/completion/confirm`),
+  completeProject: (projectId: string) => mutate('POST', `${base(projectId)}/complete`),
   documents: (projectId: string) => getOne<DocumentsRecord>(`${base(projectId)}/documents`),
   upload: (projectId: string, file: File): Promise<ApiResult<unknown>> =>
     authSession.request(
