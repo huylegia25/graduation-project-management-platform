@@ -148,6 +148,18 @@ describe('AuthorizationGuard', () => {
     expect(() => run(Plain, 'any', restricted)).toThrow(ForbiddenException);
     expect(() => run(Plain, 'staff', restricted)).toThrow(ForbiddenException);
     expect(run(Plain, 'exempt', restricted)).toBe(true);
+    try {
+      run(Plain, 'any', restricted);
+    } catch (error) {
+      expect((error as { errorCode?: string }).errorCode).toBe(
+        'PASSWORD_CHANGE_REQUIRED',
+      );
+    }
+    try {
+      run(Plain, 'staff', principal('STUDENT'));
+    } catch (error) {
+      expect((error as { errorCode?: string }).errorCode).toBeUndefined();
+    }
   });
 
   it('denies non-HTTP contexts', () => {

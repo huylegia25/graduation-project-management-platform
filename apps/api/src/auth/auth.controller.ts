@@ -85,6 +85,7 @@ export class AuthController {
 
   @Post('logout-all')
   @Authenticated()
+  @AllowWhenPasswordChangeRequired()
   @ApiBearerAuth()
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Invalidate every session of the current user.' })

@@ -17,6 +17,8 @@
     "prisma:migrate:status": "prisma migrate status",
     "db:seed:dry-run": "node --env-file=.env dist/database/seed/run.js",
     "db:seed:apply": "node --env-file=.env dist/database/seed/run.js --apply",
+    "db:bootstrap-admin:dry-run": "node --env-file=.env dist/database/bootstrap/run.js",
+    "db:bootstrap-admin:apply": "node --env-file=.env dist/database/bootstrap/run.js --apply",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "start": "nest start",
     "start:dev": "nest start --watch --env-file .env",

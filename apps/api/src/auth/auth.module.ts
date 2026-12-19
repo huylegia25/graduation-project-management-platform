@@ -18,6 +18,7 @@ import { AuthService } from './auth.service.js';
 import { JwtAuthProvider } from './jwt-auth.provider.js';
 import { noStore } from './no-store.middleware.js';
 import { PasswordService } from './password/password.service.js';
+import { PASSWORD_HASH_PARAMS } from './password/hash-params.js';
 import { PrismaRefreshTokenStore } from './refresh-token.store.js';
 
 /**
@@ -42,7 +43,7 @@ import { PrismaRefreshTokenStore } from './refresh-token.store.js';
           accessToken,
           refreshToken,
           // scrypt N=2^17, r=8, p=1 (approved parameters).
-          password: { logN: 17, r: 8, p: 1 },
+          password: { ...PASSWORD_HASH_PARAMS },
         };
       },
     }),

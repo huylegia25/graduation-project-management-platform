@@ -427,12 +427,21 @@ describe('global authentication, authorization and tenant scope (disposable Post
 
       const me = await get('/auth/me', token).expect(200);
       expect(me.body.mustChangePassword).toBe(true);
-      await get('/test-authz/any', token).expect(403);
+      const blocked = await get('/test-authz/any', token).expect(403);
+      expect(blocked.body).toMatchObject({
+        statusCode: 403,
+        error: 'Forbidden',
+        message: 'Access to this resource is denied.',
+        code: 'PASSWORD_CHANGE_REQUIRED',
+      });
+      const wrongRole = await get('/test-authz/platform', token).expect(403);
+      expect(wrongRole.body.code).toBe('PASSWORD_CHANGE_REQUIRED');
+      const roleDenied = await get(
+        '/test-authz/platform',
+        (await makeUser('STUDENT', uni)).tokens.accessToken,
+      ).expect(403);
+      expect(roleDenied.body.code).toBeUndefined();
       await get('/test-authz/student', token).expect(403);
-      await request(app.getHttpServer())
-        .post('/api/v1/auth/logout-all')
-        .set('Authorization', `Bearer ${token}`)
-        .expect(403);
 
       // Refresh must not clear or bypass the restriction.
       const refreshed = await request(app.getHttpServer())
@@ -460,6 +469,16 @@ describe('global authentication, authorization and tenant scope (disposable Post
         })
         .expect(200);
       await get('/test-authz/any', relog.body.accessToken).expect(200);
+    });
+
+    it('lets a restricted account sign out of all sessions', async () => {
+      const uni = await seedUniversity(sql);
+      const user = await makeUser('STUDENT', uni, { mustChangePassword: true });
+      await request(app.getHttpServer())
+        .post('/api/v1/auth/logout-all')
+        .set('Authorization', `Bearer ${user.tokens.accessToken}`)
+        .expect(204);
+      await get('/auth/me', user.tokens.accessToken).expect(401);
     });
 
     it('applies a restriction set after the token was issued', async () => {

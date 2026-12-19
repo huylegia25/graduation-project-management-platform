@@ -6,6 +6,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { CodedForbiddenException, ERROR_CODES } from '../common/error-codes.js';
 import type { AuthPrincipal } from '../auth/auth.repository.js';
 import {
   ALLOW_PASSWORD_CHANGE_REQUIRED,
@@ -60,7 +61,7 @@ export class AuthorizationGuard implements CanActivate {
         [context.getHandler(), context.getClass()],
       )
     ) {
-      throw new ForbiddenException();
+      throw new CodedForbiddenException(ERROR_CODES.PASSWORD_CHANGE_REQUIRED);
     }
 
     if (policy.kind === 'authenticated') {

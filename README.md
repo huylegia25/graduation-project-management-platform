@@ -113,6 +113,16 @@ or when `DIRECT_URL` and `DATABASE_URL` do not both target that project, and it 
 idempotent, never updates or deletes rows, and aborts on any conflict. Details: D-007 to D-009, D-012 and
 [docs/database/ERD.md](./docs/database/ERD.md).
 
+### First Platform Admin bootstrap (manual CLI)
+
+```bash
+npm run build
+SEED_EXPECTED_PROJECT_REF=<dev-project-ref> npm run db:bootstrap-admin:dry-run   # default: prompts, validates, writes nothing
+SEED_EXPECTED_PROJECT_REF=<dev-project-ref> npm run db:bootstrap-admin:apply     # only after explicit approval
+```
+
+Same target guard as the seed (Supabase Development only; refuses Production and Vercel). Email, name and password are entered interactively (the password is not echoed and is never taken from arguments or environment). It creates one `PLATFORM_ADMIN` with `must_change_password = true` and refuses if any Platform Admin already exists. After the first login the password must be changed via `POST /api/v1/auth/change-password`. See D-017.
+
 ## Deployment (Vercel)
 
 Two Vercel projects use the same repository: `apps/web` (frontend) and `apps/api` (API).

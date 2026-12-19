@@ -260,9 +260,35 @@ There is no registration and no administrative or tenant endpoint. Responses nev
 | `GET /` , `GET /api/v1/health`, `GET /api/v1/health/db` | `@PublicRoute()`              | n/a                  |
 | `POST /auth/login`, `/auth/refresh`, `/auth/logout`     | `@PublicRoute()`              | n/a                  |
 | `GET /auth/me`, `POST /auth/change-password`            | `@Authenticated()`            | allowed              |
-| `POST /auth/logout-all`                                 | `@Authenticated()`            | 403                  |
+| `POST /auth/logout-all`                                 | `@Authenticated()`            | allowed (D-017)      |
 | Swagger `/api/v1/docs`, `/docs-json`, assets            | middleware, environment-gated | n/a                  |
 
 **Configuration.** Every environment needs `AUTH_JWT_SECRET`, `AUTH_JWT_ISSUER`, `AUTH_JWT_AUDIENCE`; startup fails closed (`AuthConfigError`) without them, including Production without a database (health `disabled` behavior unchanged). Tests use synthetic values from `test/synthetic-auth-env.ts`.
 
 **Owner decisions requested:** `logout-all` exemption (above); 403 vs 404 for tenant mismatch (404 chosen); the 403 for restricted accounts carries no machine-readable code.
+
+
+## D-017: First Platform Admin bootstrap CLI and S4 finalizations (Milestone 2, S5)
+
+**Status:** implemented locally; owner approval required before the real Development account is created.
+
+**S4 finalizations (owner-approved).**
+
+- `POST /auth/logout-all` is now also allowed while `must_change_password` is true (alongside `me`, `change-password` and `logout`).
+- Cross-tenant resource access answers **404**; insufficient role or missing tenant authorization answers **403**.
+- The 403 for a restricted account carries the stable machine-readable `code` `PASSWORD_CHANGE_REQUIRED`. The standardized body keeps `statusCode`, `error`, `message`, `path`, `timestamp`; `code` is an optional extra field present only on coded exceptions (`src/common/error-codes.ts`).
+
+**Bootstrap CLI** (`apps/api/src/database/bootstrap/`, runs from `dist`, never started by build, deployment or application):
+
+```text
+SEED_EXPECTED_PROJECT_REF=<dev-project-ref> npm run db:bootstrap-admin:dry-run   # default, no writes
+SEED_EXPECTED_PROJECT_REF=<dev-project-ref> npm run db:bootstrap-admin:apply     # after explicit owner approval
+```
+
+- Target safeguards are the seed guard (`assertSeedTarget`): refuses `NODE_ENV=production`, any Vercel variable, a missing or mismatched `SEED_EXPECTED_PROJECT_REF`, a non-Supabase-pooler host, `DIRECT_URL` not on the session pooler (5432), `DATABASE_URL` not on the transaction pooler (6543). Strict TLS as in the seed. No loopback exception. No JWT settings are needed.
+- Input is interactive only: email, full name, then (apply only) the typed phrase `CREATE PLATFORM ADMIN`, the password and its repetition without echo. A non-TTY stdin is refused for passwords. Nothing sensitive is read from arguments, environment, files or logs; the only argument accepted is `--apply`.
+- Email goes through `normalizeEmail`; the password through `checkNewPassword` (NFKC, 15-128 code points, blocklist, account-info context) plus the 1024-character raw cap shared with login, so the accepted password can always sign in. Hashing uses `PasswordService` with the approved scrypt parameters (`src/auth/password/hash-params.ts`), outside the transaction.
+- Creation: exactly one `PLATFORM_ADMIN`, `university_id` NULL, `is_active` true, `must_change_password` true. A transaction takes `pg_advisory_xact_lock(hashtext('platform_admin_bootstrap'))`, counts **all** PLATFORM_ADMIN rows (inactive ones included) and inserts only if none exist. Concurrent attempts create at most one account; the others get `ADMIN_EXISTS`. An existing account is never reset or overwritten; no universities, users or sessions are created.
+- Output shows a masked email and the new user id only. Errors print fixed messages or class and code, never values.
+
+**Manual approval process.** (1) Owner approves creating the Development admin and supplies email and name interactively. (2) Run the dry run, review the target line. (3) Run apply, type the phrase, enter the password twice. (4) First login: `POST /auth/login`, then `POST /auth/change-password` (the only way out of the restriction; it revokes all sessions), then log in again. Production is out of scope (no Production database).

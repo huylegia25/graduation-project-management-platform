@@ -1,6 +1,6 @@
 ﻿# Project Status
 
-Last updated: 2026-12-19 (Milestone 2 in progress: S4 global authentication/RBAC/tenant foundation implemented locally; S3 local; S2-A and S2-B completed)
+Last updated: 2026-12-19 (Milestone 2 in progress: S5 bootstrap CLI implemented locally; S4 global authentication/RBAC/tenant foundation implemented locally; S3 local; S2-A and S2-B completed)
 
 ## Summary
 
@@ -454,6 +454,13 @@ Milestone 2 is the next milestone and has NOT STARTED.
   without a database. Not pushed; no hosted verification.
 - Still open: bootstrap CLI, hosted scrypt/Supavisor verification, WAF/rate limiting, Production DB readiness,
   purge job, OQ-014, owner decisions listed in D-016.
+
+### Milestone 2, S5: first Platform Admin bootstrap CLI and S4 finalizations (implemented locally; not pushed)
+
+- S4 finalizations: `logout-all` allowed for `must_change_password` accounts; stable `PASSWORD_CHANGE_REQUIRED` code on the restricted 403; 404 for cross-tenant access approved. D-017.
+- CLI: `npm run db:bootstrap-admin:dry-run` (default) and `db:bootstrap-admin:apply`, guarded by the seed target guard, interactive input, advisory-locked single-transaction creation. **Not executed against Supabase Development or Production.** The real Development Platform Admin is not created and awaits explicit owner approval.
+- Tests (disposable embedded PostgreSQL only): `src/database/bootstrap/bootstrap.spec.ts` (unit) and `test/db/bootstrap-admin.db-spec.ts` (9 database tests including concurrent creation, rollback and first login).
+- Still open: real admin creation approval, hosted scrypt/Supavisor verification, WAF/rate limiting, Production DB readiness, purge job, OQ-014.
 
 ## Blockers and open items
 
