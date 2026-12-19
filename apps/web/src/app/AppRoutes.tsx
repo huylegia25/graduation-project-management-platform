@@ -6,6 +6,7 @@ import { PlatformStatusPage } from '../features/platform-status/PlatformStatusPa
 import { UniversitiesPage } from '../features/admin/UniversitiesPage'
 import { UsersPage } from '../features/admin/UsersPage'
 import { TermsPage } from '../features/admin/TermsPage'
+import { TermWorkflowPage } from '../features/admin/TermWorkflowPage'
 import { AppShell } from './AppShell'
 import { ForbiddenPage, NotFoundPage, RoleLandingPage } from './pages'
 import { HomeRedirect, RequireActiveAccount, RequireAuth, RequireRole } from './routeGuards'
@@ -32,6 +33,7 @@ export function AppRoutes() {
                   <>
                     <Route path={ROUTES.universityUsers} element={<UsersPage />} />
                     <Route path={ROUTES.universityTerms} element={<TermsPage />} />
+                    <Route path={ROUTES.universityTermWorkflow} element={<TermWorkflowPage />} />
                   </>
                 )}
               </Route>

@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { Link as RouterLink } from 'react-router'
+import { ROUTES } from '../auth/roles'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import {
@@ -97,7 +99,7 @@ export function TermsPage() {
     <Stack spacing={2}>
       <PageHeader
         title="Academic terms"
-        subtitle="Terms of your university. Workflow configuration is added in a later milestone."
+        subtitle="Terms of your university. Open Workflow to configure the activities for a term."
         action={<Button variant="contained" onClick={() => setDialog({ term: null })}>New term</Button>}
       />
       <Paper variant="outlined" sx={{ p: 2 }}>
@@ -136,6 +138,7 @@ export function TermsPage() {
                     <Chip size="small" label={STATUS_LABEL[term.status]} color={STATUS_COLOR[term.status]} />
                   </TableCell>
                   <TableCell align="right">
+                    <Button size="small" component={RouterLink} to={`${ROUTES.universityTerms}/${term.id}/workflow`}>Workflow</Button>
                     <Button size="small" onClick={() => setDialog({ term })}>Edit</Button>
                   </TableCell>
                 </TableRow>

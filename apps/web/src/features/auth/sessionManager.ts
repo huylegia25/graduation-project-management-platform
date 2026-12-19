@@ -12,7 +12,7 @@ const AUTH_PREFIX = '/api/v1/auth'
 const UNAUTHENTICATED = { ok: false, kind: 'unauthenticated' } as const
 
 export interface AuthorizedRequest {
-  method: 'GET' | 'POST' | 'PATCH'
+  method: 'GET' | 'POST' | 'PATCH' | 'PUT'
   body?: unknown
   /**
    * Whether the request may be sent once more after a 401 and a refresh. Defaults

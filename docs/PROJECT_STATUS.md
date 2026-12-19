@@ -1,6 +1,6 @@
 ﻿# Project Status
 
-Last updated: 2026-12-19 (Milestone 2 COMPLETED, merged as `892fd72`; Milestone 3 NOT STARTED)
+Last updated: 2026-12-20 (Milestone 3 COMPLETED, merged as `94806e0`; Milestone 4 IMPLEMENTED locally, NOT pushed)
 
 ## Summary
 
@@ -730,9 +730,21 @@ See [OPEN_QUESTIONS.md](./OPEN_QUESTIONS.md).
   temporary `.vercel/`, `.env.local` and `apps/api/.gitignore` created by Vercel CLI troubleshooting were
   untracked and have been deleted; no tracked configuration was removed and nothing generated was committed.
 
-## Milestone 3 (university and academic administration): IMPLEMENTED locally, NOT pushed
+## Milestone 3 (university and academic administration): COMPLETED
 
-Migration `20261219120000_create_academic_terms` verified on disposable PostgreSQL only; NOT applied to Supabase Development or Production. Features: university and University Admin management (Platform Admin), lecturer/student and academic term management (University Admin), web pages under `apps/web/src/features/admin`. Evidence, diagrams, test results and limitations: [reports/MILESTONE_3_EVIDENCE.md](./reports/MILESTONE_3_EVIDENCE.md). Decision: D-021. Pending: owner review, hosted Development migration, Preview verification, merge.
+- PR #7 was squash-merged into `main` as `94806e088694a7b56c051f19eb8f0efd4cd8ba54` ("feat: Milestone 3 university and academic administration (#7)"); the docs PR #8 followed as `61bfc2f`. Production verification was completed and confirmed by the owner (Production remains Option A).
+- Migration `20261219120000_create_academic_terms` was applied to Supabase Development only.
+- Previously reported tests: 163 API unit, 23 API e2e, 152 database integration, 122 frontend.
+- The owner collected eight screenshots: university management, university creation, mandatory password change, lecturer/student management, account creation, academic terms, date validation, Swagger (the Swagger screenshot mainly shows the authentication endpoints). The dedicated access-denied screenshot was intentionally skipped; the existing authorization tests are the evidence.
+
+Original implementation note: migration `20261219120000_create_academic_terms` was first verified on disposable PostgreSQL. Features: university and University Admin management (Platform Admin), lecturer/student and academic term management (University Admin), web pages under `apps/web/src/features/admin`. Evidence, diagrams, test results and limitations: [reports/MILESTONE_3_EVIDENCE.md](./reports/MILESTONE_3_EVIDENCE.md). Decision: D-021. Pending: owner review, hosted Development migration, Preview verification, merge.
 ### Milestone 3: owner decisions and Development migration
 
-Owner accepted the Milestone 3 decisions (temporary passwords with mandatory change, no e-mail; term statuses PLANNED/ACTIVE/CLOSED). Migration `20261219120000_create_academic_terms` was applied to Supabase Development only (verified; see section 10 of [reports/MILESTONE_3_EVIDENCE.md](./reports/MILESTONE_3_EVIDENCE.md)). Production has no database and is unchanged (Option A). The branch is pushed with a draft PR; merge awaits owner confirmation.
+Owner accepted the Milestone 3 decisions (temporary passwords with mandatory change, no e-mail; term statuses PLANNED/ACTIVE/CLOSED). Migration `20261219120000_create_academic_terms` was applied to Supabase Development only (verified; see section 10 of [reports/MILESTONE_3_EVIDENCE.md](./reports/MILESTONE_3_EVIDENCE.md)). Production has no database and is unchanged (Option A). The branch is pushed with a draft PR; merge awaits owner confirmation. (Superseded: merged, see above.)
+
+## Milestone 4 (workflow component catalog and term configuration): IMPLEMENTED locally, NOT pushed
+
+- Branch `feature/milestone-4-workflow-configuration`. Migration `20261220120000_create_workflow_configurations` verified on disposable PostgreSQL only; NOT applied to Supabase Development or Production (needs separate owner approval).
+- Features (University Admin): read the catalog, edit a term's workflow as a draft, validate settings server-side against the catalog schema, publish (previous published version becomes SUPERSEDED), snapshot-source preview. Web page `/university/terms/:termId/workflow`. Decision: D-022. Evidence: [reports/MILESTONE_4_EVIDENCE.md](./reports/MILESTONE_4_EVIDENCE.md).
+- Deferred to Milestone 5: `projects` and `project_workflow_snapshots` tables (no projects exist yet); the snapshot builder/preview exists now.
+- Tests run locally: API unit 166, API e2e 23, database integration 165 (152 + 13 new), web 125. Lint, web build/tsc passed. Browser verification was NOT performed (see evidence, limitations).

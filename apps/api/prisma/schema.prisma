@@ -33,6 +33,8 @@ model WorkflowComponentDefinition {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  configurationComponents WorkflowConfigurationComponent[]
+
   @@unique([key, version], map: "workflow_component_definitions_key_version_key")
   @@map("workflow_component_definitions")
 }
@@ -95,6 +97,8 @@ model User {
 
   university      University?          @relation(fields: [universityId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   sessionFamilies AuthSessionFamily[]
+  createdWorkflowConfigurations   WorkflowConfiguration[] @relation("WorkflowConfigurationCreatedBy")
+  publishedWorkflowConfigurations WorkflowConfiguration[] @relation("WorkflowConfigurationPublishedBy")
 
   @@unique([email], map: "users_email_key")
   @@index([universityId, role], map: "users_university_id_role_idx")
@@ -173,8 +177,68 @@ model AcademicTerm {
   updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   university University @relation(fields: [universityId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  workflowConfigurations WorkflowConfiguration[]
 
   @@unique([universityId, code], map: "academic_terms_university_id_code_key")
+  @@unique([id, universityId], map: "academic_terms_id_university_id_key")
   @@index([universityId, status], map: "academic_terms_university_id_status_idx")
   @@map("academic_terms")
+}
+
+// ---------------------------------------------------------------------------
+// Milestone 4: term-level workflow configuration.
+//
+// One configuration per (term, version). At most one DRAFT and one PUBLISHED per
+// term (partial unique indexes, migration SQL only). A published configuration and
+// its components are immutable (triggers); a newer publication marks the previous
+// one SUPERSEDED. The composite foreign key keeps university_id equal to the term's.
+// ---------------------------------------------------------------------------
+
+enum WorkflowConfigurationStatus {
+  DRAFT
+  PUBLISHED
+  SUPERSEDED
+
+  @@map("workflow_configuration_status")
+}
+
+model WorkflowConfiguration {
+  id             String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  universityId   String                      @map("university_id") @db.Uuid
+  academicTermId String                      @map("academic_term_id") @db.Uuid
+  version        Int
+  status         WorkflowConfigurationStatus @default(DRAFT)
+  createdById    String                      @map("created_by") @db.Uuid
+  publishedById  String?                     @map("published_by") @db.Uuid
+  publishedAt    DateTime?                   @map("published_at") @db.Timestamptz(3)
+  createdAt      DateTime                    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  term        AcademicTerm                     @relation(fields: [academicTermId, universityId], references: [id, universityId], onDelete: Restrict, onUpdate: Restrict, map: "workflow_configurations_academic_term_id_university_id_fkey")
+  createdBy   User                             @relation("WorkflowConfigurationCreatedBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  publishedBy User?                            @relation("WorkflowConfigurationPublishedBy", fields: [publishedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  components  WorkflowConfigurationComponent[]
+
+  @@unique([academicTermId, version], map: "workflow_configurations_academic_term_id_version_key")
+  @@index([universityId, status], map: "workflow_configurations_university_id_status_idx")
+  @@map("workflow_configurations")
+}
+
+// `settings` is null only for a disabled component without settings (CHECK-enforced).
+model WorkflowConfigurationComponent {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  configurationId   String   @map("configuration_id") @db.Uuid
+  componentKey      String   @map("component_key") @db.VarChar(64)
+  definitionVersion Int      @map("definition_version")
+  isEnabled         Boolean  @map("is_enabled")
+  settings          Json?    @db.JsonB
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  configuration WorkflowConfiguration        @relation(fields: [configurationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  definition    WorkflowComponentDefinition @relation(fields: [componentKey, definitionVersion], references: [key, version], onDelete: Restrict, onUpdate: Restrict, map: "workflow_configuration_components_definition_fkey")
+
+  @@unique([configurationId, componentKey], map: "wf_config_components_config_key_key")
+  @@index([componentKey, definitionVersion], map: "wf_config_components_definition_idx")
+  @@map("workflow_configuration_components")
 }

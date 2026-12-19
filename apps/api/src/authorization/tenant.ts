@@ -54,6 +54,19 @@ export function assertInTenant(
   }
 }
 
+/** Parameter decorator: the id of the authenticated user (for created-by / published-by). */
+export const CurrentUserId = createParamDecorator(
+  (_data: unknown, context: ExecutionContext): string => {
+    const request = context
+      .switchToHttp()
+      .getRequest<{ user?: AuthPrincipal }>();
+    if (!request.user?.id) {
+      throw new ForbiddenException();
+    }
+    return request.user.id;
+  },
+);
+
 /** Parameter decorator: the TenantContext of the authenticated principal. */
 export const CurrentTenant = createParamDecorator(
   (_data: unknown, context: ExecutionContext): TenantContext => {

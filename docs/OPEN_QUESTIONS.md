@@ -59,3 +59,9 @@ Unresolved decisions. Do not implement irreversible choices for these without ap
 - **OQ-022** Public auth-route abuse protection beyond per-instance scrypt limits and account lockout: whether to add a Vercel WAF rate-limit rule (Hobby allows 1 rule, fixed window, IP/JA4 keys, per region) and its thresholds.
 - **OQ-023** Refresh-token and revoked-session retention: purge policy and scheduler (no background process exists on Vercel; candidate is a Vercel Cron or a manual operator script).
 - **OQ-024** Production web notice implemented in S7-C (`VITE_AUTH_ENABLED=false`, D-020). Still open: the cosmetic `503` error label (`Internal Server Error`) returned when the database is not configured.
+
+## Milestone 4 (workflow configuration)
+
+- OQ-M4-1: At project creation (Milestone 5), what happens when the term has no published configuration (block creation, or create with no components)? Needs owner decision.
+- OQ-M4-2: Which configuration version applies to a registration pending when a new configuration is published (see AGENTS.md section 7A)? Needs owner decision before Milestone 5.
+- OQ-M4-3: Closed terms cannot be configured (provisional; easy to change).

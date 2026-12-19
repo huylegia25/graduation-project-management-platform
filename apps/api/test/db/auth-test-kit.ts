@@ -8,6 +8,7 @@ import {
   MIGRATION_2,
   MIGRATION_3,
   MIGRATION_4,
+  MIGRATION_5,
   replayMigrations,
   type TestDatabase,
 } from './harness.js';
@@ -27,7 +28,13 @@ export async function createAuthDatabase(): Promise<TestDatabase> {
   } finally {
     await admin.end();
   }
-  await replayMigrations(db, [MIGRATION_1, MIGRATION_2, MIGRATION_3, MIGRATION_4]);
+  await replayMigrations(db, [
+    MIGRATION_1,
+    MIGRATION_2,
+    MIGRATION_3,
+    MIGRATION_4,
+    MIGRATION_5,
+  ]);
   return db;
 }
 
