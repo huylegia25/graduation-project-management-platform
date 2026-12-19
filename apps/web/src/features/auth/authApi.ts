@@ -11,6 +11,7 @@ import {
 } from './authTypes'
 
 const REQUEST_TIMEOUT_MS = 10_000
+const TRANSFER_TIMEOUT_MS = 120_000
 const AUTH_PREFIX = '/api/v1/auth'
 
 export interface RequestOptions {
@@ -18,6 +19,8 @@ export interface RequestOptions {
   /** Access token sent as a Bearer credential. */
   accessToken?: string
   body?: unknown
+  rawBody?: Blob
+  responseType?: 'json' | 'blob'
 }
 
 export interface AuthApiOptions {
@@ -76,18 +79,28 @@ export function createAuthApi(options: AuthApiOptions = {}): AuthApi {
     if (request.body !== undefined) {
       headers['Content-Type'] = 'application/json'
     }
+    if (request.rawBody !== undefined) {
+      headers['Content-Type'] = 'application/octet-stream'
+    }
+    const transfer = request.rawBody !== undefined || request.responseType === 'blob'
 
     try {
       const response = await (options.fetchImpl ?? fetch)(`${baseUrl}${path}`, {
         method: request.method,
         headers,
-        body: request.body === undefined ? undefined : JSON.stringify(request.body),
+        body:
+          request.rawBody ??
+          (request.body === undefined ? undefined : JSON.stringify(request.body)),
         cache: 'no-store',
         credentials: 'omit',
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        signal: AbortSignal.timeout(transfer ? TRANSFER_TIMEOUT_MS : REQUEST_TIMEOUT_MS),
       })
       const data: unknown =
-        response.status === 204 ? null : await response.json().catch(() => null)
+        response.status === 204
+          ? null
+          : response.ok && request.responseType === 'blob'
+            ? await response.blob()
+            : await response.json().catch(() => null)
       return response.ok
         ? { ok: true, status: response.status, data }
         : { ok: false, ...parseErrorBody(response.status, data) }

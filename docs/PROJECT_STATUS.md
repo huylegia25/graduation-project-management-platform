@@ -1,6 +1,6 @@
 ﻿# Project Status
 
-Last updated: 2026-12-21 (Milestone 4 COMPLETED, merged as `51f4550`; Milestone 5 IMPLEMENTED locally, NOT pushed)
+Last updated: 2026-12-23 (Milestone 5 COMPLETED, merged as `a268710`; Milestone 6 IMPLEMENTED locally, NOT pushed)
 
 ## Summary
 
@@ -8,6 +8,16 @@ Last updated: 2026-12-21 (Milestone 4 COMPLETED, merged as `51f4550`; Milestone 
 - PR #1 (branch `feat/milestone-0-health-check`, 9 commits) was squash-merged into `main` as commit
   `cdf2a53d39b4c1835c112486ef103070b8ed9179` (merged 2026-12-12T23:28:03Z UTC). PR #2 (docs) was squash-merged as
   `f3d78c8`. The feature branches have not been deleted.
+- **Milestone 6 follow-up:** Draft PR #11 (`feature/milestone-6-workflow-execution`) is open; both Vercel Preview
+  deployments reported "Deployment has completed" (checked via GitHub status checks; hosted storage not tested because
+  the bucket is not yet created).
+- **Milestone 6 final verification (2026-12-19):** both Preview deployments for commit `65505ac` succeeded. The owner
+  reports the 8 screenshots (7 required + 1 progress-report approval) as captured; they are not in the repository.
+  Real Supabase Development Storage was then verified at adapter level with the owner-provided local credentials
+  (private bucket, upload, byte-identical download, public URL rejected, temporary object deleted, bucket empty). The
+  deployed Preview API path was not tested (Deployment Protection not bypassed; Preview Storage variables are an owner
+  setting). PR #11 stays Draft
+  and unmerged; Milestone 7 not started.
 - **Milestone 1 (backend foundation and database): COMPLETED.** PR #3 (branch `feat/milestone-1-backend-foundation`)
   was squash-merged into `main` as `a0e51f8`; S1-S7 are completed, Preview-verified and Production-verified by the
   owner. The feature branch has not been deleted. See "Milestone 1" below.
@@ -770,6 +780,27 @@ Owner accepted the Milestone 3 decisions (temporary passwords with mandatory cha
 - Delivered: group registration with member confirmation, student-only withdrawal, admin-only project cancellation with reason, derived graduation restriction with reusable guards (`apps/api/src/projects/eligibility.ts`), multi-student direct creation, frontend support. Evidence: [reports/MILESTONE_5_EVIDENCE.md](./reports/MILESTONE_5_EVIDENCE.md) section 12.
 - Tests run locally: API unit 166, e2e 23, database integration 192 (179 + 12 + 1 CLOSED-term cleanup test; includes seven-migration replay and drift check), web 128 (final counts); oxlint, API build, web `npm run build`, prisma validate, web tsc and eslint, prettier on touched files: pass. Browser smoke tests passed (group flow, cancellation, graduated notice; then actual withdrawal with confirmation dialog, re-registration, and withdrawal in a CLOSED term).
 - Owner accepted the extension (2026-12-19): group size 1 to 5 as the current application limit, decline means withdraw and register again, one active project per student per term, re-registration after withdrawal or cancellation, graduation derived from COMPLETED projects. Open questions are resolved except member replacement, which is deferred.
+
+### Milestone 5 closure: COMPLETED
+
+- PR #10 was squash-merged into `main` as `a268710aa27c52f9b26f470240bb189b3da0d305` (verified locally after `git fetch`; local `main` fast-forwarded to `origin/main`).
+- Owner-confirmed: Production verification passed. Development migrations (7 migrations) were applied earlier. 10 screenshots were captured by the owner. 509 tests were recorded across previous verification runs; they were NOT all rerun against the final merge commit.
+
+## Milestone 6 (workflow execution): IMPLEMENTED locally, NOT pushed
+
+- Branch `feature/milestone-6-workflow-execution` (from `main` at `a268710`). New additive migration `20261223120000_progress_reports_and_final_documents` (NOT applied to any hosted database; Production untouched, Option A).
+- Delivered: progress reports (schedule from the immutable snapshot: WEEKLY/BIWEEKLY, due day, late policy; submit, revise, lecturer approve/request revision, full version and review history) and final document submission (private file upload/download with versions and review history; snapshot allowed types and size limit; magic-byte validation; sha256). Student, supervising lecturer and read-only University Admin access in the existing project dialog. Decisions D-029 to D-032. Evidence: [reports/MILESTONE_6_EVIDENCE.md](./reports/MILESTONE_6_EVIDENCE.md).
+- Deferred: project completion (M7, OQ-019; the graduation restriction is preserved and tested by setting a project COMPLETED with SQL), notifications, evaluation, audit logs, hosted file storage (owner decision OQ-020).
+- Consolidated local verification: API unit 170, e2e 23, DB integration 205, web 130 (528 total), oxlint, API build, web eslint and build: pass.
+- Local browser smoke test (disposable PostgreSQL, synthetic data): group project with both components; student submitted a report and uploaded a PDF; lecturer requested a revision (empty feedback blocked) and approved the document.
+
+### Milestone 6 follow-up (owner decisions 2026-12-19)
+
+- Owner accepted M6 functionality and verification, OQ-017 (UTC+07:00, period 1 from snapshot creation), the current document revision behavior, M7 for completion and the preserved graduation restrictions.
+- Added a Supabase Storage adapter (private bucket `project-documents`, backend-only service key) next to the local driver; fail closed when neither is configured; temporary hosted limit 3 MiB (effective limit = min(snapshot, environment), shown in the UI, 413 from the API). The hosted bucket is NOT created yet (owner action, README); Production storage not configured.
+- Migration `20261223120000_progress_reports_and_final_documents` **applied to Supabase Development only** (owner-authorized; target `bmyr...dsbp`; exactly that one migration was pending out of 8; `migrate deploy` exit 0; `migrate status` up to date; `migrate diff` datasource to schema: no difference; 5 tables with RLS, 3 enums, 2 triggers per table, PK/FK/check constraints present, every public table has RLS; 8 of 8 migrations finished; 0 reports, 0 documents, 0 projects, 1 user; no hosted data seeded). Production untouched (Option A).
+- Verification this round: 6 new unit tests (adapter and limit) and 1 new DB test (effective limit), `activities.db-spec` 14 pass, API unit 176 pass, web projects 5 pass, oxlint, API build, web build, eslint pass. The full DB and e2e suites were not repeated (unchanged since the 528-test run). Browser checks: resubmission after revision, document v2 after revision, real PDF download, University Admin read-only, disabled components (see evidence section 8).
+- Hosted verification: pending (Preview deployment, bucket creation and hosted smoke test are owner/hosted steps).
 
 ## Milestone 4 (historical verification notes)
 ### Milestone 4: verification and Development migration (agent-executed)

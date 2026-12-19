@@ -255,6 +255,10 @@ export async function main() {
       PORT: String(API_PORT),
       DATABASE_URL: ownerUrl,
       FRONTEND_URL: WEB_ORIGINS.join(','),
+      DOCUMENT_STORAGE_DIR: join(rootDir, 'documents'),
+      ...(process.env.DOCUMENT_MAX_UPLOAD_MIB
+        ? { DOCUMENT_MAX_UPLOAD_MIB: process.env.DOCUMENT_MAX_UPLOAD_MIB }
+        : {}),
       AUTH_JWT_SECRET: random(48),
       AUTH_JWT_ISSUER: 'https://auth.local-integration.invalid',
       AUTH_JWT_AUDIENCE: 'gpmp-local-integration',

@@ -14,6 +14,8 @@ const UNAUTHENTICATED = { ok: false, kind: 'unauthenticated' } as const
 export interface AuthorizedRequest {
   method: 'GET' | 'POST' | 'PATCH' | 'PUT'
   body?: unknown
+  rawBody?: Blob
+  responseType?: 'json' | 'blob'
   /**
    * Whether the request may be sent once more after a 401 and a refresh. Defaults
    * to true for GET only. Set it explicitly (and only for idempotent operations

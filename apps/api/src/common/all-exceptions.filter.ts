@@ -9,6 +9,7 @@ import type { Request, Response } from 'express';
 import { ValidationFailedException } from './validation.js';
 import {
   CodedConflictException,
+  CodedServiceUnavailableException,
   CodedForbiddenException,
   type ErrorCode,
 } from './error-codes.js';
@@ -99,7 +100,8 @@ export function buildErrorBody(
   };
   if (
     exception instanceof CodedForbiddenException ||
-    exception instanceof CodedConflictException
+    exception instanceof CodedConflictException ||
+    exception instanceof CodedServiceUnavailableException
   ) {
     return { ...body, code: exception.errorCode };
   }
