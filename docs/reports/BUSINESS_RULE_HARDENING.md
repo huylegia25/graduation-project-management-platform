@@ -113,3 +113,17 @@ The confirmation counts screen current evidence and can include future mandatory
 3. In an approved synthetic dataset, exercise adjacent and overlapping terms, first-day and last-day activation, denial after expiry, a pending invitation, competing acceptance and approval into one project.
 4. Verify team reports and documents, private downloads and revision history, individual confirmation feedback, and final authorization. Verify PR #15 completion and PR #17 registration approval with the existing transaction budgets.
 5. Compare read-only access for historical and legacy records and verify cross-university denial without changing demo accounts.
+
+## Local verification
+
+| Check | Result |
+| --- | --- |
+| API and Web `npm run build` | Passed, including TypeScript builds. |
+| API Oxlint type-aware and changed-file Prettier, Web `npm run lint` | Passed. |
+| API `npm run prisma:validate` | Passed with Prisma 7.10.1. |
+| API HTTP end-to-end | 23 passed. |
+| API units | 203 passed. The previously documented synthetic Backspace case fails on Windows. |
+| Web `npm test` | 132 passed. |
+| Focused PostgreSQL completion, registration and activities | All 7 completion cases and 33 registration and activity cases passed. |
+
+The full PostgreSQL run and the exact Preview deployment results for the current commit are recorded in [Draft PR #18](https://github.com/huylegia25/graduation-project-management-platform/pull/18).
