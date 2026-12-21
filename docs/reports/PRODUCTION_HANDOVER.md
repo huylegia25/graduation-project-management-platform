@@ -117,6 +117,8 @@ The owner confirmed storing the seven synthetic credentials in the password vaul
 
 ## Hosted smoke tests
 
+The post-handover lecturer registration approval incident on 2026-12-21 is recorded with its diagnosis and verification in the [registration review hotfix evidence](PRODUCTION_REGISTRATION_REVIEW_HOTFIX.md).
+
 Use the stable Production pair in clean browser profiles and record the actual result for each check. Use pending, passed or failed with sanitized evidence. A Ready deployment is deployment evidence.
 
 1. Open the Web root and reload `/login` and a deep link. Confirm API liveness `200` at `/api/v1/health`, Web-origin CORS on preflight and response, omission of the allow-origin header for an unlisted origin, and both real browser requests and responses through Vercel protection. Confirm Production Swagger `404` and database diagnostics `503 disabled`.

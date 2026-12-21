@@ -14,6 +14,7 @@ import { CodedConflictException, ERROR_CODES } from '../common/error-codes.js';
 import { ValidationFailedException } from '../common/validation.js';
 import { DatabaseService } from '../database/database.service.js';
 import { WorkflowConfigurationService } from '../workflow/workflow-configuration.service.js';
+import { writeAudit } from './audit.js';
 import type {
   RegistrationListQueryDto,
   ResubmitRegistrationDto,
@@ -509,7 +510,7 @@ export class RegistrationsService {
       throw required('comment');
     }
     try {
-      await this.database.getClient().$transaction(async (tx) => {
+      const reviewRegistration = async (tx: Client) => {
         const row = await this.lock(tx, tenant, id);
         const pinned = await this.workflow.findSourceById(
           tenant,
@@ -626,6 +627,12 @@ export class RegistrationsService {
             },
           },
         });
+        await writeAudit(tx, actor, {
+          action: 'REGISTRATION_APPROVED',
+          entityType: 'registration_request',
+          entityId: id,
+          details: { projectId: project.id },
+        });
         await notify(
           tx,
           actor,
@@ -633,6 +640,11 @@ export class RegistrationsService {
           row.title,
           'Topic registration approved and project created.',
         );
+      };
+      // The approval includes assignments, a snapshot, history, audit and
+      // notices. Hosted database round trips can exceed the default 5 s.
+      await this.database.getClient().$transaction(reviewRegistration, {
+        timeout: 15_000,
       });
       return await this.get(actor, id);
     } catch (error) {
