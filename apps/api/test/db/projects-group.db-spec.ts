@@ -109,7 +109,7 @@ describe('Milestone 5 extension: groups, withdrawal, cancellation, graduation (d
       preferredLecturerId: lecturerA.id,
       ...extra,
     });
-  const review = (token: string, id: string, body: object = {}) =>
+  const review = async (token: string, id: string, body: object = {}) =>
     call('post', `/registrations/${id}/review`, token, {
       decision: 'APPROVE',
       ...body,
@@ -137,6 +137,64 @@ describe('Milestone 5 extension: groups, withdrawal, cancellation, graduation (d
     expect(approved.status).toBe(200);
     return approved.body.projectId as string;
   };
+  const resubmittedGroup = async () => {
+    const { term, v } = await termWithTopic();
+    const [rep, member] = [await student(), await student()];
+    const reg = await register(rep.token, term, {
+      memberStudentIds: [member.id],
+    });
+    expect(reg.status).toBe(201);
+    const id = reg.body.id as string;
+    expect((await respond(member.token, id, 'CONFIRM')).status).toBe(200);
+    expect(
+      (
+        await review(lecturerA.token, id, {
+          decision: 'REQUEST_REVISION',
+          comment: 'Please refine',
+        })
+      ).status,
+    ).toBe(200);
+    const title = `Refined group topic ${term}`;
+    const resubmitted = await call(
+      'post',
+      `/registrations/${id}/resubmit`,
+      rep.token,
+      {
+        title,
+        description: 'Refined description',
+      },
+    );
+    expect(resubmitted.status).toBe(200);
+    expect(resubmitted.body).toMatchObject({
+      status: 'PENDING',
+      projectId: null,
+      allMembersConfirmed: true,
+    });
+    return { id, term, v, rep, member, title };
+  };
+  const approvalAudit = (id: string) =>
+    sql.query(
+      `SELECT actor_id, university_id, action, entity_type, details
+         FROM audit_logs WHERE entity_id = $1`,
+      [id],
+    );
+  const approvalNotices = (title: string) =>
+    sql.query(
+      `SELECT recipient_id, university_id FROM notifications
+        WHERE subject = $1 AND message = 'Topic registration approved and project created.'
+        ORDER BY recipient_id`,
+      [title],
+    );
+  const approvalRecordCounts = async () =>
+    (
+      await sql.query<{ projects: number }>(`
+        SELECT (SELECT count(*)::int FROM projects) AS projects,
+               (SELECT count(*)::int FROM project_students) AS students,
+               (SELECT count(*)::int FROM project_supervisors) AS supervisors,
+               (SELECT count(*)::int FROM project_workflow_snapshots) AS snapshots,
+               (SELECT count(*)::int FROM project_workflow_component_snapshots) AS components
+      `)
+    ).rows[0];
   const complete = (projectId: string) =>
     sql.query(`UPDATE projects SET status = 'COMPLETED' WHERE id = $1`, [
       projectId,
@@ -183,6 +241,111 @@ describe('Milestone 5 extension: groups, withdrawal, cancellation, graduation (d
   });
 
   describe('group registration and confirmation', () => {
+    it('approves a resubmitted two-student group when database latency exceeds the Prisma default', async () => {
+      const { id, term, v, rep, member, title } = await resubmittedGroup();
+      await publish(term, [topic, progress('WEEKLY')]);
+      // Keep each statement within the 3 s query timeout while the transaction
+      // exceeds Prisma's default 5 s. Triggers run only in disposable PostgreSQL.
+      await sql.query(`
+        CREATE FUNCTION delay_registration_approval() RETURNS trigger
+        LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(2.6); RETURN NULL; END; $$;
+        CREATE TRIGGER delay_project_insert AFTER INSERT ON projects
+        FOR EACH STATEMENT EXECUTE FUNCTION delay_registration_approval();
+        CREATE TRIGGER delay_notification_insert AFTER INSERT ON notifications
+        FOR EACH STATEMENT EXECUTE FUNCTION delay_registration_approval();
+      `);
+      const result = await review(lecturerA.token, id).finally(async () => {
+        await sql.query(`
+          DROP TRIGGER delay_notification_insert ON notifications;
+          DROP TRIGGER delay_project_insert ON projects;
+          DROP FUNCTION delay_registration_approval();
+        `);
+      });
+      expect(result.status).toBe(200);
+      expect(result.body).toMatchObject({ status: 'APPROVED', title });
+      expect(
+        (result.body.events as { type: string }[]).map(({ type }) => type),
+      ).toEqual(['SUBMITTED', 'REVISION_REQUESTED', 'RESUBMITTED', 'APPROVED']);
+      const projectId = result.body.projectId as string;
+      const project = await call('get', `/projects/${projectId}`, member.token);
+      expect(project.status).toBe(200);
+      expect(
+        (project.body.students as { id: string }[]).map((s) => s.id).sort(),
+      ).toEqual([rep.id, member.id].sort());
+      expect(project.body).toMatchObject({
+        source: 'ONLINE_REGISTRATION',
+        supervisors: [{ id: lecturerA.id }],
+        workflowSnapshot: {
+          sourceConfigurationId: v.id,
+          configurationVersion: v.version,
+        },
+      });
+      expect(project.body.workflowSnapshot.components).toContainEqual({
+        ...progress('BIWEEKLY'),
+        definitionVersion: 1,
+      });
+      expect((await approvalAudit(id)).rows).toEqual([
+        {
+          actor_id: lecturerA.id,
+          university_id: uniA,
+          action: 'REGISTRATION_APPROVED',
+          entity_type: 'registration_request',
+          details: { projectId },
+        },
+      ]);
+      expect((await approvalNotices(title)).rows).toEqual(
+        [rep.id, member.id].sort().map((recipient_id) => ({
+          recipient_id,
+          university_id: uniA,
+        })),
+      );
+    });
+
+    it('rolls back a late approval failure and commits exactly once on concurrent retry', async () => {
+      const { id, rep, title } = await resubmittedGroup();
+      const before = await approvalRecordCounts();
+      await sql.query(`
+        CREATE FUNCTION reject_approval_notices() RETURNS trigger
+        LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'Injected notification failure'; END; $$;
+        CREATE TRIGGER reject_notification_insert AFTER INSERT ON notifications
+        FOR EACH STATEMENT EXECUTE FUNCTION reject_approval_notices();
+      `);
+      const failed = await review(lecturerA.token, id).finally(async () => {
+        await sql.query(`
+          DROP TRIGGER reject_notification_insert ON notifications;
+          DROP FUNCTION reject_approval_notices();
+        `);
+      });
+      expect(failed.status).toBe(500);
+      const pending = await call('get', `/registrations/${id}`, rep.token);
+      expect(pending.status).toBe(200);
+      expect(pending.body).toMatchObject({
+        status: 'PENDING',
+        projectId: null,
+        allMembersConfirmed: true,
+      });
+      expect(
+        (pending.body.events as { type: string }[]).map(({ type }) => type),
+      ).toEqual(['SUBMITTED', 'REVISION_REQUESTED', 'RESUBMITTED']);
+      expect(await approvalRecordCounts()).toEqual(before);
+      expect((await approvalAudit(id)).rows).toEqual([]);
+      expect((await approvalNotices(title)).rows).toEqual([]);
+
+      const results = await Promise.all([
+        review(lecturerA.token, id),
+        review(lecturerA.token, id),
+      ]);
+      expect(results.map(({ status }) => status).sort((a, b) => a - b)).toEqual(
+        [200, 409],
+      );
+      expect(results.find(({ status }) => status === 409)?.body.code).toBe(
+        'REGISTRATION_NOT_REVIEWABLE',
+      );
+      expect(await count('projects')).toBe(before.projects + 1);
+      expect((await approvalAudit(id)).rows).toHaveLength(1);
+      expect((await approvalNotices(title)).rows).toHaveLength(2);
+    });
+
     it('keeps individual registration as the one-member case', async () => {
       const { term } = await termWithTopic();
       const s = await student();

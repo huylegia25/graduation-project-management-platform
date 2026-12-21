@@ -344,20 +344,32 @@ export class WorkflowConfigurationService {
             }
           : { academicTermId: termId, status: 'PUBLISHED' as const },
       ),
-      include: withComponents,
+      select: {
+        id: true,
+        version: true,
+        publishedAt: true,
+        components: {
+          orderBy: { componentKey: 'asc' },
+          select: {
+            componentKey: true,
+            definitionVersion: true,
+            isEnabled: true,
+            settings: true,
+          },
+        },
+      },
     });
     if (!row?.publishedAt) {
       return null;
     }
-    const view = toView(row);
     return {
-      configurationId: view.id,
-      configurationVersion: view.version,
+      configurationId: row.id,
+      configurationVersion: row.version,
       publishedAt: row.publishedAt,
-      components: view.components.map((c) => ({
-        key: c.key,
+      components: row.components.map((c) => ({
+        key: c.componentKey,
         definitionVersion: c.definitionVersion,
-        enabled: c.enabled,
+        enabled: c.isEnabled,
         settings: c.settings,
       })),
     };
