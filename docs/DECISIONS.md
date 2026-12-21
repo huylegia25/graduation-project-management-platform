@@ -408,3 +408,10 @@ SEED_EXPECTED_PROJECT_REF=<dev-project-ref> npm run db:bootstrap-admin:apply    
 - The inbox records group invitations, registration decisions and withdrawals, report and document review outcomes, and project cancellation and completion. Writes share the domain transaction. Notices contain the subject and outcome. Detailed feedback remains available in the authorized activity history.
 - Access uses the signed-in recipient and university. Marking a notification read is idempotent and changes only personal inbox state. The same behavior applies to graduated students.
 - The existing audit log owns the administrative and academic events specified by D-035. Audit browsing, push delivery, email and exports are outside this delivery.
+
+## D-037 Academic term and completion hardening
+
+- Use inclusive term dates and the UTC+07:00 calendar. New terms start PLANNED. Activation is manual during the term. Administrators can still close terms and publish workflows according to the existing policy. Expiry blocks new registration and project creation while preserving existing activity and registration revision history.
+- A confirmed unresolved registration or active project claims a student's eligibility across terms. Pending invitations do not claim eligibility. API writes serialize on the student rows, and the per-term unique index applies only to confirmed registration members. Graduation and historical access still follow D-034.
+- This supersedes the submitted-reports-only rule in D-033. An admin can complete after the last term day only once every reporting deadline within the term has an approved report and all applicable snapshot requirements are satisfied. Existing snapshot schedules and late-submission settings are unchanged. Individual confirmation requires applicable approved work and does not depend on evaluation, other participants or the administrative time gate.
+- Keep append-only free-text evaluations and the existing graduation representation for this release. See the [stabilization audit](reports/BUSINESS_RULE_HARDENING.md) for deferred structured outcomes, migration details and historical data handling.

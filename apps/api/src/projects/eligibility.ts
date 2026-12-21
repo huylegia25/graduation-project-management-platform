@@ -67,14 +67,13 @@ export async function assertStudentsEligible(
   client: Client,
   tenant: TenantContext,
   studentIds: readonly string[],
-  termId: string,
   options: { excludeRequestId?: string } = {},
 ): Promise<void> {
   const ids = await lockEligibleStudents(client, tenant, studentIds);
   const project = await client.projectStudent.findFirst({
     where: {
       studentId: { in: ids },
-      academicTermId: termId,
+      universityId: tenant.universityId,
       isActive: true,
     },
     select: { projectId: true },
@@ -85,8 +84,9 @@ export async function assertStudentsEligible(
   const claim = await client.registrationMember.findFirst({
     where: {
       studentId: { in: ids },
-      academicTermId: termId,
+      universityId: tenant.universityId,
       isActive: true,
+      status: 'CONFIRMED',
       ...(options.excludeRequestId
         ? { requestId: { not: options.excludeRequestId } }
         : {}),

@@ -5,6 +5,7 @@ import {
   type TenantContext,
 } from '../authorization/index.js';
 import { CodedConflictException, ERROR_CODES } from '../common/error-codes.js';
+import { academicDate } from '../common/academic-calendar.js';
 import type { WorkflowSnapshotSource } from '../workflow/workflow-configuration.service.js';
 
 export type Client = Prisma.TransactionClient;
@@ -35,16 +36,20 @@ export async function assertTermOpen(
   client: Client,
   tenant: TenantContext,
   termId: string,
+  checkExpiry = false,
 ): Promise<void> {
-  const term = await client.academicTerm.findFirst({
-    where: scopeToUniversity(tenant, { id: termId }),
-    select: { status: true },
-  });
+  const [term] = await client.$queryRaw<{ status: string; endDate: string }[]>`
+    SELECT "status", to_char("end_date", 'YYYY-MM-DD') AS "endDate" FROM "academic_terms"
+     WHERE "id" = ${termId}::uuid AND "university_id" = ${tenant.universityId}::uuid
+       FOR SHARE`;
   if (!term) {
     throw new NotFoundException();
   }
   if (term.status === 'CLOSED') {
     throw new CodedConflictException(ERROR_CODES.TERM_CLOSED);
+  }
+  if (checkExpiry && term.endDate < academicDate().toISOString().slice(0, 10)) {
+    throw new CodedConflictException(ERROR_CODES.TERM_EXPIRED);
   }
 }
 

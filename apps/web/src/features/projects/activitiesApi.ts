@@ -94,6 +94,8 @@ export interface CompletionRecord {
   confirmations: { userId: string; fullName: string; role: 'STUDENT' | 'LECTURER'; confirmedAt: string | null }[]
   canEvaluate: boolean
   canConfirm: boolean
+  missingDueReports?: number | null
+  confirmationBlockedReason?: string | null
   canComplete: boolean
   graduated: boolean
 }

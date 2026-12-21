@@ -413,6 +413,11 @@ function CompletionPanel({
                 <Typography variant="body2">{r.detail}</Typography>
               </Stack>
             ))}
+            {!!data.missingDueReports && (
+              <Alert severity="warning">
+                Reporting periods past their deadline with no submission: {data.missingDueReports}.
+              </Alert>
+            )}
             <Typography variant="subtitle2">Official evaluation</Typography>
             {data.evaluation ? (
               <Typography variant="body2">
@@ -493,10 +498,13 @@ function CompletionPanel({
               </Typography>
             ))}
             <Stack direction="row" spacing={1}>
-              {data.canConfirm && (
+              {data.confirmationBlockedReason && (
+                <Alert severity="info">{data.confirmationBlockedReason}</Alert>
+              )}
+              {(data.canConfirm || data.confirmationBlockedReason) && (
                 <Button
                   variant="contained"
-                  disabled={busy}
+                  disabled={busy || !data.canConfirm}
                   onClick={() =>
                     void run(() => activitiesApi.confirmCompletion(projectId))
                   }
@@ -508,7 +516,7 @@ function CompletionPanel({
                 <Button
                   variant="contained"
                   color="success"
-                  disabled={busy}
+                  disabled={busy || !data.eligible}
                   onClick={() =>
                     void run(
                       () => activitiesApi.completeProject(projectId),

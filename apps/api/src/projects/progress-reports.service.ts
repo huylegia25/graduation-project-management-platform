@@ -154,8 +154,15 @@ export class ProgressReportsService {
     const periods = [...numbers]
       .sort((a, b) => b - a)
       .map((number): PeriodView => {
-        const period = periodAt(context.snapshotCreatedAt, rules, number);
         const row = byPeriod.get(number);
+        const period = row
+          ? {
+              number,
+              start: row.periodStart.toISOString().slice(0, 10),
+              end: row.periodEnd.toISOString().slice(0, 10),
+              dueAt: row.dueAt,
+            }
+          : periodAt(context.snapshotCreatedAt, rules, number);
         const overdue = now.getTime() > period.dueAt.getTime();
         const state: PeriodState = row
           ? row.status

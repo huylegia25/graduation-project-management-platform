@@ -20,6 +20,8 @@ const completion = (
 const input = (over: Partial<CompletionInput>): CompletionInput => ({
   components: [],
   reportStatuses: [],
+  missingRequiredReports: 0,
+  termEnded: true,
   latestDocumentStatus: null,
   hasEvaluation: false,
   studentIds: ['s1'],
@@ -37,8 +39,45 @@ describe('evaluateCompletion', () => {
     const result = evaluateCompletion(
       input({ components: [completion(false, true, true)] }),
     );
-    expect(result.requirements).toHaveLength(0);
+    expect(result.requirements.map((requirement) => requirement.key)).toEqual([
+      'TERM_ENDED',
+    ]);
     expect(result.eligible).toBe(true);
+  });
+
+  it('requires the term to end and every mandatory report to be present and approved', () => {
+    const components = [
+      { key: 'PROGRESS_REPORTING', enabled: true, settings: {} },
+    ];
+    const all = input({ components, reportStatuses: ['APPROVED', 'APPROVED'] });
+    expect(evaluateCompletion(all).eligible).toBe(true);
+    expect(evaluateCompletion({ ...all, termEnded: false }).eligible).toBe(
+      false,
+    );
+    expect(
+      evaluateCompletion({
+        ...all,
+        missingRequiredReports: 1,
+        reportStatuses: ['APPROVED'],
+      }).eligible,
+    ).toBe(false);
+    expect(
+      evaluateCompletion({
+        ...all,
+        missingRequiredReports: 2,
+        reportStatuses: [],
+      }).eligible,
+    ).toBe(false);
+    for (const status of ['SUBMITTED', 'REVISION_REQUESTED']) {
+      expect(
+        evaluateCompletion({ ...all, reportStatuses: ['APPROVED', status] })
+          .eligible,
+      ).toBe(false);
+    }
+    expect(
+      evaluateCompletion({ ...all, components: [], missingRequiredReports: 2 })
+        .eligible,
+    ).toBe(true);
   });
 
   it('requires approved reports, an approved document, evaluation and all confirmations', () => {

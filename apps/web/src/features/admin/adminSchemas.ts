@@ -70,6 +70,9 @@ export function describeFailure(result: Extract<ApiResult<unknown>, { ok: false 
   if (result.kind === 'network') return 'The server could not be reached. Try again.'
   if (result.kind === 'unauthenticated') return 'Your session has ended. Sign in again.'
   if (result.kind === 'invalid-response') return 'The server returned an unexpected response.'
+  if (result.code === 'TERM_DATE_OVERLAP') return 'These dates overlap another academic term at your university.'
+  if (result.code === 'TERM_EXPIRED') return 'The academic term has already ended.'
+  if (result.code === 'TERM_ACTIVATION_NOT_ALLOWED') return 'Save new terms as Planned. A planned term can be activated only from its start date through its end date.'
   switch (result.status) {
     case 400: {
       const rules = result.details?.flatMap((d) => d.rules) ?? []

@@ -420,6 +420,7 @@ function RegistrationDialog({ id, role, onClose, onChanged }: DetailProps) {
               {detail.canReview && role !== 'STUDENT' && (
                 <Stack spacing={2} component="section" aria-label="Review">
                   <Typography variant="subtitle2">Review</Typography>
+                  {detail.termExpired && <Alert severity="info">The academic term has ended. Approval is unavailable.</Alert>}
                   {role === 'UNIVERSITY_ADMIN' && (
                     <TextField select label="Supervising lecturer" value={supervisorId} onChange={(e) => setSupervisorId(e.target.value)}>
                       {lecturers.map((l) => (
@@ -431,7 +432,7 @@ function RegistrationDialog({ id, role, onClose, onChanged }: DetailProps) {
                   )}
                   <TextField label="Comment" multiline minRows={2} value={comment} onChange={(e) => setComment(e.target.value)} helperText="Required to reject or request a revision." slotProps={{ htmlInput: { maxLength: 2000 } }} />
                   <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', gap: 1 }}>
-                    <Button variant="contained" onClick={() => review('APPROVE')} disabled={busy}>
+                    <Button variant="contained" onClick={() => review('APPROVE')} disabled={busy || detail.termExpired}>
                       Approve
                     </Button>
                     <Button variant="outlined" color="warning" onClick={() => review('REQUEST_REVISION')} disabled={busy}>

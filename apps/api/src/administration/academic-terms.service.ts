@@ -11,6 +11,8 @@ import {
   type TenantContext,
 } from '../authorization/index.js';
 import { ValidationFailedException } from '../common/validation.js';
+import { academicDate } from '../common/academic-calendar.js';
+import { CodedConflictException, ERROR_CODES } from '../common/error-codes.js';
 import { DatabaseService } from '../database/database.service.js';
 import { isUniqueViolation } from './accounts.service.js';
 import type {
@@ -119,17 +121,30 @@ export class AcademicTermsService {
     const end = parseDate(dto.endDate, 'endDate');
     assertOrder(start, end);
     try {
-      const row = await this.database.getClient().academicTerm.create({
-        data: {
-          universityId: tenant.universityId,
-          code: dto.code,
-          name: dto.name,
-          startDate: start,
-          endDate: end,
-          status: dto.status ?? 'PLANNED',
-        },
+      return await this.database.getClient().$transaction(async (tx) => {
+        await this.lockTermEdits(tx, tenant);
+        if (end < academicDate()) {
+          throw new CodedConflictException(ERROR_CODES.TERM_EXPIRED);
+        }
+        if (dto.status && dto.status !== 'PLANNED') {
+          throw new CodedConflictException(
+            ERROR_CODES.TERM_ACTIVATION_NOT_ALLOWED,
+          );
+        }
+        await this.assertNoOverlap(tx, tenant, start, end);
+        return toView(
+          await tx.academicTerm.create({
+            data: {
+              universityId: tenant.universityId,
+              code: dto.code,
+              name: dto.name,
+              startDate: start,
+              endDate: end,
+              status: 'PLANNED',
+            },
+          }),
+        );
       });
-      return toView(row);
     } catch (error) {
       if (isUniqueViolation(error)) {
         throw new ConflictException();
@@ -146,22 +161,75 @@ export class AcademicTermsService {
     if (Object.values(dto).every((value) => value === undefined)) {
       throw new BadRequestException();
     }
-    const current = await this.get(tenant, id);
-    const start = parseDate(dto.startDate ?? current.startDate, 'startDate');
-    const end = parseDate(dto.endDate ?? current.endDate, 'endDate');
-    assertOrder(start, end);
-    const result = await this.database.getClient().academicTerm.updateMany({
-      where: scopeToUniversity(tenant, { id }),
-      data: {
-        ...(dto.name === undefined ? {} : { name: dto.name }),
-        ...(dto.status === undefined ? {} : { status: dto.status }),
-        startDate: start,
-        endDate: end,
-      },
+    return this.database.getClient().$transaction(async (tx) => {
+      await this.lockTermEdits(tx, tenant);
+      const where = scopeToUniversity(tenant, { id });
+      const current = await tx.academicTerm.findFirst({ where });
+      if (!current) throw new NotFoundException();
+      const start =
+        dto.startDate === undefined
+          ? current.startDate
+          : parseDate(dto.startDate, 'startDate');
+      const end =
+        dto.endDate === undefined
+          ? current.endDate
+          : parseDate(dto.endDate, 'endDate');
+      assertOrder(start, end);
+      if (dto.status === 'ACTIVE' && current.status !== 'ACTIVE') {
+        const today = academicDate();
+        if (current.status !== 'PLANNED' || today < start || today > end) {
+          throw new CodedConflictException(
+            ERROR_CODES.TERM_ACTIVATION_NOT_ALLOWED,
+          );
+        }
+      }
+      // Legacy overlaps can still be renamed or closed without rewriting dates.
+      if (
+        start.getTime() !== current.startDate.getTime() ||
+        end.getTime() !== current.endDate.getTime()
+      ) {
+        await this.assertNoOverlap(tx, tenant, start, end, id);
+      }
+      return toView(
+        await tx.academicTerm.update({
+          where,
+          data: {
+            name: dto.name,
+            status: dto.status,
+            startDate: start,
+            endDate: end,
+          },
+        }),
+      );
     });
-    if (result.count !== 1) {
-      throw new NotFoundException();
-    }
-    return this.get(tenant, id);
+  }
+
+  private async lockTermEdits(
+    tx: Prisma.TransactionClient,
+    tenant: TenantContext,
+  ): Promise<void> {
+    // A transaction-scoped lock also serializes the first term for a university.
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(
+      hashtextextended('academic-terms:' || ${tenant.universityId}::text, 0)
+    )::text`;
+  }
+
+  private async assertNoOverlap(
+    tx: Prisma.TransactionClient,
+    tenant: TenantContext,
+    start: Date,
+    end: Date,
+    excludeId?: string,
+  ): Promise<void> {
+    const overlap = await tx.academicTerm.findFirst({
+      where: scopeToUniversity(tenant, {
+        startDate: { lte: end },
+        endDate: { gte: start },
+        ...(excludeId ? { id: { not: excludeId } } : {}),
+      }),
+      select: { id: true },
+    });
+    if (overlap)
+      throw new CodedConflictException(ERROR_CODES.TERM_DATE_OVERLAP);
   }
 }

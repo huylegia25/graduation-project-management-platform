@@ -87,3 +87,20 @@ export function currentPeriodNumber(
     ? 0
     : Math.floor(elapsed / periodLength(rules.frequency)) + 1;
 }
+
+/** Counts elapsed deadlines without treating a pending or revised submission as missing. */
+export function missingDueReportCount(
+  anchor: Date,
+  rules: ProgressRules,
+  now: Date,
+  submittedPeriods: readonly number[],
+): number {
+  const current = currentPeriodNumber(anchor, rules, now);
+  if (current === 0) return 0;
+  const due =
+    periodAt(anchor, rules, current).dueAt < now ? current : current - 1;
+  const submitted = new Set(
+    submittedPeriods.filter((number) => number >= 1 && number <= due),
+  );
+  return due - submitted.size;
+}

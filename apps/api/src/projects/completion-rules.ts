@@ -2,8 +2,9 @@
  * Completion eligibility of a project, derived only from the project's immutable workflow
  * snapshot and its recorded activity (Milestone 7).
  *
- * - PROGRESS_REPORTING enabled: at least one report exists and every report is APPROVED
- *   (no submitted or revision-requested report may stay unresolved).
+ * - Completion waits for the end of the academic term.
+ * - PROGRESS_REPORTING enabled: each deadline within the term has a report,
+ *   and every submitted report is approved.
  * - FINAL_DOCUMENT_SUBMISSION enabled: the latest document version is APPROVED.
  * - PROJECT_COMPLETION enabled: its settings add the student confirmation, supervisor
  *   confirmation and recorded evaluation requirements.
@@ -13,6 +14,7 @@
 export const PROJECT_COMPLETION = 'PROJECT_COMPLETION';
 
 export type RequirementKey =
+  | 'TERM_ENDED'
   | 'PROGRESS_REPORTS_APPROVED'
   | 'FINAL_DOCUMENT_APPROVED'
   | 'EVALUATION_RECORDED'
@@ -37,6 +39,8 @@ export interface Requirement {
 export interface CompletionInput {
   components: readonly { key: string; enabled: boolean; settings: unknown }[];
   reportStatuses: readonly string[];
+  missingRequiredReports: number;
+  termEnded: boolean;
   latestDocumentStatus: string | null;
   hasEvaluation: boolean;
   studentIds: readonly string[];
@@ -77,7 +81,15 @@ export function evaluateCompletion(input: CompletionInput): {
   eligible: boolean;
 } {
   const rules = completionRules(input.components);
-  const requirements: Requirement[] = [];
+  const requirements: Requirement[] = [
+    {
+      key: 'TERM_ENDED',
+      met: input.termEnded,
+      detail: input.termEnded
+        ? 'The academic term has ended.'
+        : 'Administrative completion is available after the last day of the academic term.',
+    },
+  ];
 
   if (enabledKey(input.components, 'PROGRESS_REPORTING')) {
     const approved = input.reportStatuses.filter(
@@ -86,12 +98,14 @@ export function evaluateCompletion(input: CompletionInput): {
     requirements.push({
       key: 'PROGRESS_REPORTS_APPROVED',
       met:
-        input.reportStatuses.length > 0 &&
+        input.missingRequiredReports === 0 &&
         approved === input.reportStatuses.length,
       detail:
-        input.reportStatuses.length === 0
-          ? 'No progress report has been submitted.'
-          : `${approved} of ${input.reportStatuses.length} submitted reports approved.`,
+        input.missingRequiredReports > 0
+          ? `${input.missingRequiredReports} required reporting period(s) have no submission. ${approved} of ${input.reportStatuses.length} submitted reports approved.`
+          : input.reportStatuses.length === 0
+            ? 'No progress reports are due within this term.'
+            : `${approved} of ${input.reportStatuses.length} submitted reports approved.`,
     });
   }
   if (enabledKey(input.components, 'FINAL_DOCUMENT_SUBMISSION')) {

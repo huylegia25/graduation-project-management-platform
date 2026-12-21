@@ -76,11 +76,11 @@ function TermDialog({ open, term, onClose, onDone }: TermDialogProps) {
         <TextField label="Start date" type="date" fullWidth slotProps={{ inputLabel: { shrink: true } }} {...form.register('startDate')} error={Boolean(errors.startDate)} helperText={errors.startDate?.message} />
         <TextField label="End date" type="date" fullWidth slotProps={{ inputLabel: { shrink: true } }} {...form.register('endDate')} error={Boolean(errors.endDate)} helperText={errors.endDate?.message} />
       </Stack>
-      <TextField select label="Status" defaultValue={term?.status ?? 'PLANNED'} {...form.register('status')} error={Boolean(errors.status)}>
+      {term && <TextField select label="Status" defaultValue={term.status} {...form.register('status')} error={Boolean(errors.status)}>
         <MenuItem value="PLANNED">Planned</MenuItem>
         <MenuItem value="ACTIVE">Active</MenuItem>
         <MenuItem value="CLOSED">Closed</MenuItem>
-      </TextField>
+      </TextField>}
     </FormDialog>
   )
 }
