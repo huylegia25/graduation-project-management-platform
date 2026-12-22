@@ -6,19 +6,11 @@ import { join } from 'node:path';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import type pg from 'pg';
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  vi,
-} from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../../src/app.module.js';
 import { configureApp } from '../../src/app.setup.js';
-import { DatabaseService } from '../../src/database/database.service.js';
 import { ACTIVITY_CLOCK } from '../../src/projects/activity-context.js';
+import { REPORT_SCHEDULE_CUTOVER } from '../../src/projects/schedule.js';
 import { WORKFLOW_COMPONENT_DEFINITION_SEEDS } from '../../src/database/seed/workflow-component-definitions.data.js';
 import {
   configureAuthEnvironment,
@@ -71,6 +63,7 @@ describe('Milestone 6 progress reports and final documents (disposable PostgreSQ
   let studentB: Actor;
   let counter = 0;
   let offsetDays = 0;
+  let scheduleCutover = Number.POSITIVE_INFINITY;
   const previousStorage = process.env.DOCUMENT_STORAGE_DIR;
 
   const http = () => request(app.getHttpServer());
@@ -197,6 +190,8 @@ describe('Milestone 6 progress reports and final documents (disposable PostgreSQ
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(ACTIVITY_CLOCK)
       .useValue(() => new Date(Date.now() + offsetDays * DAY))
+      .overrideProvider(REPORT_SCHEDULE_CUTOVER)
+      .useValue(() => scheduleCutover)
       .compile();
     app = moduleRef.createNestApplication<TestApp>();
     configureApp(app);
@@ -211,6 +206,7 @@ describe('Milestone 6 progress reports and final documents (disposable PostgreSQ
 
   afterEach(() => {
     offsetDays = 0;
+    scheduleCutover = Number.POSITIVE_INFINITY;
   });
 
   afterAll(async () => {
@@ -227,6 +223,91 @@ describe('Milestone 6 progress reports and final documents (disposable PostgreSQ
   });
 
   describe('progress reports', () => {
+    it('uses the new cutover for first submissions and preserves stored periods and late revisions', async () => {
+      const legacyStudent = await student();
+      const legacy = await newProject([progress('WEEKLY')], [legacyStudent]);
+      const legacyPath = `/projects/${legacy}/progress-reports`;
+      const original = await submit(legacyStudent.token, legacy, 1).expect(201);
+      const listedBefore = await call(
+        'get',
+        legacyPath,
+        legacyStudent.token,
+      ).expect(200);
+      const savedDates = listedBefore.body.periods.find(
+        (row: { number: number }) => row.number === 1,
+      );
+
+      scheduleCutover = Date.now();
+      const noLateStudent = await student();
+      const lateStudent = await student();
+      const noLate = await newProject(
+        [progress('WEEKLY', false)],
+        [noLateStudent],
+      );
+      const late = await newProject([progress('WEEKLY', true)], [lateStudent]);
+      const early = await call(
+        'get',
+        `/projects/${noLate}/progress-reports`,
+        noLateStudent.token,
+      );
+      expect(early.body.periods).toEqual([]);
+      expect((await submit(noLateStudent.token, noLate, 1)).body.code).toBe(
+        'REPORT_PERIOD_NOT_AVAILABLE',
+      );
+      offsetDays = 30;
+      const periods = await call(
+        'get',
+        `/projects/${noLate}/progress-reports`,
+        noLateStudent.token,
+      );
+      expect(periods.body.periods.length).toBeGreaterThan(0);
+      const number = periods.body.periods.at(-1).number as number;
+      expect(periods.body.periods.at(-1)).toMatchObject({
+        state: 'MISSED',
+        canSubmit: false,
+      });
+      expect(
+        (await submit(noLateStudent.token, noLate, number)).body.code,
+      ).toBe('REPORT_PERIOD_CLOSED');
+      const latePeriods = await call(
+        'get',
+        `/projects/${late}/progress-reports`,
+        lateStudent.token,
+      );
+      const lateResult = await submit(
+        lateStudent.token,
+        late,
+        latePeriods.body.periods.at(-1).number,
+      ).expect(201);
+      expect(lateResult.body.versions[0].isLate).toBe(true);
+
+      const listedAfter = await call(
+        'get',
+        legacyPath,
+        legacyStudent.token,
+      ).expect(200);
+      expect(
+        listedAfter.body.periods.find(
+          (row: { number: number }) => row.number === 1,
+        ),
+      ).toEqual(savedDates);
+      await call(
+        'post',
+        `${legacyPath}/${original.body.id}/review`,
+        lecturerA.token,
+        {
+          decision: 'REQUEST_REVISION',
+          feedback: 'Clarify the progress',
+        },
+      ).expect(200);
+      const revised = await submit(legacyStudent.token, legacy, 1).expect(201);
+      expect(revised.body).toMatchObject({
+        id: original.body.id,
+        periodNumber: 1,
+        currentVersion: 2,
+      });
+      expect(revised.body.versions[1].isLate).toBe(false);
+    });
     it('runs submit -> revision -> resubmit -> approve with preserved history', async () => {
       const s = await student();
       const project = await newProject([progress('WEEKLY')], [s]);
@@ -364,76 +445,6 @@ describe('Milestone 6 progress reports and final documents (disposable PostgreSQ
       );
     });
 
-    it('serializes two student submissions and keeps both submitters in group history', async () => {
-      const [one, two] = [await student(), await student()];
-      const project = await newProject(
-        [progress('WEEKLY'), documents(['PDF'])],
-        [one, two],
-      );
-      const reports = await Promise.all([
-        submit(one.token, project, 1),
-        submit(two.token, project, 1),
-      ]);
-      expect(reports.map((r) => r.status).sort((a, b) => a - b)).toEqual([
-        201, 409,
-      ]);
-      const reportWon = reports[0].status === 201 ? one : two;
-      const reportLost = reportWon === one ? two : one;
-      const report = reports.find((r) => r.status === 201)!.body;
-      expect(report.versions[0].submittedBy.id).toBe(reportWon.id);
-      await call(
-        'post',
-        `/projects/${project}/progress-reports/${report.id}/review`,
-        lecturerA.token,
-        {
-          decision: 'REQUEST_REVISION',
-          feedback: 'Add the missing details',
-        },
-      ).expect(200);
-      offsetDays = 10;
-      const revised = await submit(reportLost.token, project, 1);
-      expect(revised.status).toBe(201);
-      expect(
-        revised.body.versions.map(
-          (v: { submittedBy: { id: string } }) => v.submittedBy.id,
-        ),
-      ).toEqual([reportWon.id, reportLost.id]);
-      expect(revised.body.versions[1].isLate).toBe(false);
-      offsetDays = 0;
-
-      const uploads = await Promise.all([
-        upload(one.token, project, PDF, 'one.pdf'),
-        upload(two.token, project, PDF, 'two.pdf'),
-      ]);
-      expect(uploads.map((r) => r.status).sort((a, b) => a - b)).toEqual([
-        201, 409,
-      ]);
-      const uploadWon = uploads[0].status === 201 ? one : two;
-      const uploadLost = uploadWon === one ? two : one;
-      const uploaded = uploads.find((r) => r.status === 201)!.body;
-      expect(uploaded.uploadedBy.id).toBe(uploadWon.id);
-      await call(
-        'post',
-        `/projects/${project}/documents/${uploaded.id}/review`,
-        lecturerA.token,
-        {
-          decision: 'REQUEST_REVISION',
-          feedback: 'Add the missing references',
-        },
-      ).expect(200);
-      await upload(uploadLost.token, project, PDF, 'revision.pdf').expect(201);
-      const history = await call(
-        'get',
-        `/projects/${project}/documents`,
-        uploadWon.token,
-      ).expect(200);
-      expect(
-        history.body.documents.map(
-          (doc: { uploadedBy: { id: string } }) => doc.uploadedBy.id,
-        ),
-      ).toEqual([uploadLost.id, uploadWon.id]);
-    });
-
     it('supports group members and denies outsiders and other tenants', async () => {
       const s1 = await student();
       const s2 = await student();
@@ -511,31 +522,6 @@ describe('Milestone 6 progress reports and final documents (disposable PostgreSQ
   });
 
   describe('final documents', () => {
-    it('retains a committed document when the response read fails', async () => {
-      const s = await student();
-      const project = await newProject([documents(['PDF'])], [s]);
-      const delegate = app.get(DatabaseService).getClient().projectDocument;
-      const read = vi
-        .spyOn(delegate, 'findUniqueOrThrow')
-        .mockRejectedValueOnce(new Error('Injected response read failure'));
-      try {
-        await upload(s.token, project, PDF, 'retained.pdf').expect(500);
-      } finally {
-        read.mockRestore();
-      }
-      const list = await call(
-        'get',
-        `/projects/${project}/documents`,
-        s.token,
-      ).expect(200);
-      expect(list.body.documents).toHaveLength(1);
-      const id = list.body.documents[0].id as string;
-      await call(
-        'get',
-        `/projects/${project}/documents/${id}/download`,
-        s.token,
-      ).expect(200);
-    });
     it('runs upload -> revision -> new version -> approve and downloads the stored bytes', async () => {
       const s = await student();
       const project = await newProject([documents(['PDF', 'DOCX'])], [s]);

@@ -565,6 +565,18 @@ describe('Milestone 3 administration (disposable PostgreSQL)', () => {
   });
 
   describe('academic terms', () => {
+    it('allows overlapping academic terms in one university', async () => {
+      const uni = await newUniversity('overlap-term-uni');
+      for (const code of ['faculty-a', 'faculty-b']) {
+        await call('post', '/admin/terms', uni.token, {
+          code,
+          name: code,
+          startDate: '2020-01-01',
+          endDate: '2020-02-01',
+          status: 'ACTIVE',
+        }).expect(201);
+      }
+    });
     it('creates, lists, filters and updates terms with validation', async () => {
       const uni = await newUniversity('term-uni');
       const created = await call('post', '/admin/terms', uni.token, {
@@ -608,6 +620,7 @@ describe('Milestone 3 administration (disposable PostgreSQL)', () => {
         name: 'Semester 2, 2027',
         startDate: '2027-02-01',
         endDate: '2027-06-30',
+        status: 'ACTIVE',
       }).expect(201);
 
       const all = await call('get', '/admin/terms', uni.token);
@@ -616,7 +629,7 @@ describe('Milestone 3 administration (disposable PostgreSQL)', () => {
         '2026-hk1',
       ]);
       const active = await call('get', '/admin/terms?status=ACTIVE', uni.token);
-      expect(active.body.total).toBe(0);
+      expect(active.body.total).toBe(1);
       const found = await call(
         'get',
         '/admin/terms?search=semester 1',
@@ -649,63 +662,6 @@ describe('Milestone 3 administration (disposable PostgreSQL)', () => {
       await call('patch', `/admin/terms/${created.body.id}`, uni.token, {
         code: 'other',
       }).expect(400);
-    });
-
-    it('serializes inclusive date changes and enforces activation dates per university', async () => {
-      const [a, b] = [
-        await newUniversity('term-lock-a'),
-        await newUniversity('term-lock-b'),
-      ];
-      const today = new Date(Date.now() + 7 * 3_600_000);
-      today.setUTCHours(0, 0, 0, 0);
-      const date = (days: number) =>
-        new Date(today.getTime() + days * 86_400_000)
-          .toISOString()
-          .slice(0, 10);
-      const term = (code: string, start: number, end: number) => ({
-        code,
-        name: code,
-        startDate: date(start),
-        endDate: date(end),
-      });
-      const create = (token: string, input: object) =>
-        call('post', '/admin/terms', token, input);
-      const edit = (id: string, input: object) =>
-        call('patch', `/admin/terms/${id}`, a.token, input);
-      const results = await Promise.all([
-        create(a.token, term('overlap-a', -3, 0)),
-        create(a.token, term('overlap-b', -3, 0)),
-      ]);
-      const winner = results.find((r) => r.status === 201);
-      expect(winner).toBeDefined();
-      const id = winner!.body.id as string;
-      expect(results.find((r) => r.status === 409)?.body.code).toBe(
-        'TERM_DATE_OVERLAP',
-      );
-      await create(b.token, term('other-university', -3, 0)).expect(201);
-      await edit(id, { status: 'ACTIVE' }).expect(200);
-      await edit(id, { status: 'CLOSED' }).expect(200);
-      expect(
-        (await create(a.token, term('closed-overlap', 0, 1))).body.code,
-      ).toBe('TERM_DATE_OVERLAP');
-      const next = await create(a.token, term('next', 1, 3)).expect(201);
-      expect((await edit(next.body.id, { status: 'ACTIVE' })).body.code).toBe(
-        'TERM_ACTIVATION_NOT_ALLOWED',
-      );
-      expect((await edit(next.body.id, { startDate: date(0) })).body.code).toBe(
-        'TERM_DATE_OVERLAP',
-      );
-      expect((await create(a.token, term('expired', -10, -5))).body.code).toBe(
-        'TERM_EXPIRED',
-      );
-      const historical = await sql.query<{ id: string }>(
-        `INSERT INTO academic_terms (university_id, code, name, start_date, end_date, updated_at)
-         VALUES ($1, 'historical', 'Historical', $2, $3, now()) RETURNING id`,
-        [a.id, date(-10), date(-5)],
-      );
-      expect(
-        (await edit(historical.rows[0].id, { status: 'ACTIVE' })).body.code,
-      ).toBe('TERM_ACTIVATION_NOT_ALLOWED');
     });
 
     it('enforces integrity in the database itself', async () => {

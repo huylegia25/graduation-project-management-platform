@@ -223,8 +223,7 @@ function NewProjectDialog({ onClose, onDone }: { onClose: () => void; onDone: ()
 
   useEffect(() => {
     let current = true
-    const today = new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10)
-    void universityApi.terms({ pageSize: 100 }).then((r) => current && r.ok && setTerms(r.data.items.filter((t) => t.status !== 'CLOSED' && t.endDate >= today)))
+    void universityApi.terms({ pageSize: 100 }).then((r) => current && r.ok && setTerms(r.data.items.filter((t) => t.status !== 'CLOSED')))
     void universityApi.users({ role: 'STUDENT', status: 'active', pageSize: 100 }).then((r) => current && r.ok && setStudents(r.data.items))
     void universityApi.users({ role: 'LECTURER', status: 'active', pageSize: 100 }).then((r) => current && r.ok && setLecturers(r.data.items))
     return () => {

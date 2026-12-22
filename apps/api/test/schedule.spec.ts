@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   currentPeriodNumber,
-  missingDueReportCount,
+  lastOpenPeriod,
   periodAt,
   progressRules,
+  reportingSchedule,
+  scheduledPeriod,
 } from '../src/projects/schedule.js';
 
 // 2026-09-07 is a Monday; 03:00 UTC = 10:00 at UTC+07:00.
@@ -50,49 +52,77 @@ describe('progress schedule', () => {
     ).toBe(0);
   });
 
-  it('shows the Tuesday deadlines in a partial term without inheriting pre-project deadlines', () => {
-    const start = new Date('2026-12-21T04:00:00Z');
-    const end = new Date('2026-12-31T16:59:59.999Z');
+  it('keeps only December 22 in the supplied term and preserves term period numbering', () => {
+    const projectCreatedAt = new Date('2026-12-09T00:00:00Z');
     const tuesday = { ...weekly, dueDayOfWeek: 2 };
-    const firstTwo = [periodAt(start, tuesday, 1), periodAt(start, tuesday, 2)];
-    expect(
-      firstTwo
-        .filter((period) => period.dueAt <= end)
-        .map((period) => period.dueAt.toISOString()),
-    ).toEqual(['2026-12-22T16:59:59.999Z', '2026-12-29T16:59:59.999Z']);
-    expect(
-      periodAt(
-        new Date('2026-12-23T00:00:00Z'),
-        tuesday,
-        1,
-      ).dueAt.toISOString(),
-    ).toBe('2026-12-29T16:59:59.999Z');
-    expect(
-      periodAt(
-        new Date('2026-12-22T16:30:00Z'),
-        tuesday,
-        1,
-      ).dueAt.toISOString(),
-    ).toBe('2026-12-22T16:59:59.999Z');
-    expect(
-      periodAt(start, { ...biweekly, dueDayOfWeek: 2 }, 1).dueAt.toISOString(),
-    ).toBe('2026-12-29T16:59:59.999Z');
+    const schedule = reportingSchedule(
+      {
+        projectCreatedAt,
+        snapshotCreatedAt: projectCreatedAt,
+        termStart: new Date('2026-12-07'),
+        termEnd: new Date('2026-12-27'),
+      },
+      projectCreatedAt.getTime(),
+    );
+    expect(lastOpenPeriod(schedule, tuesday, new Date('2027-01-10'))).toBe(3);
+    expect([1, 2].map((n) => scheduledPeriod(schedule, tuesday, n))).toEqual([
+      null,
+      null,
+    ]);
+    expect(scheduledPeriod(schedule, tuesday, 3)).toEqual({
+      number: 3,
+      start: '2026-12-21',
+      end: '2026-12-27',
+      dueAt: new Date('2026-12-22T16:59:59.999Z'),
+    });
   });
 
-  it('counts elapsed deadlines with no submission without counting future deadlines', () => {
-    const start = new Date('2026-12-21T04:00:00Z');
+  it('uses the local creation day at midnight, including a due date exactly seven days later', () => {
+    const projectCreatedAt = new Date('2026-12-08T16:59:59.999Z');
+    const project = {
+      projectCreatedAt,
+      snapshotCreatedAt: projectCreatedAt,
+      termStart: new Date('2026-12-07'),
+      termEnd: new Date('2026-12-27'),
+    };
     const tuesday = { ...weekly, dueDayOfWeek: 2 };
-    const end = new Date('2026-12-31T16:59:59.999Z');
-    expect(missingDueReportCount(start, tuesday, end, [])).toBe(2);
-    expect(missingDueReportCount(start, tuesday, end, [1])).toBe(1);
-    expect(missingDueReportCount(start, tuesday, end, [1, 2])).toBe(0);
     expect(
-      missingDueReportCount(
-        start,
-        tuesday,
-        periodAt(start, tuesday, 1).dueAt,
-        [],
-      ),
-    ).toBe(0);
+      scheduledPeriod(reportingSchedule(project, 0), tuesday, 2)?.dueAt,
+    ).toEqual(new Date('2026-12-15T16:59:59.999Z'));
+    const nextDay = reportingSchedule(
+      { ...project, projectCreatedAt: new Date('2026-12-08T17:00:00.000Z') },
+      0,
+    );
+    expect(scheduledPeriod(nextDay, tuesday, 2)).toBeNull();
+    const legacy = reportingSchedule(project, projectCreatedAt.getTime() + 1);
+    expect(legacy.anchor).toBe(project.snapshotCreatedAt);
+    expect(scheduledPeriod(legacy, tuesday, 1)).toEqual(
+      periodAt(project.snapshotCreatedAt, tuesday, 1),
+    );
+  });
+
+  it('keeps the biweekly cadence and produces no obligation when a project starts too late', () => {
+    const rules = { ...biweekly, dueDayOfWeek: 2 };
+    const projectCreatedAt = new Date('2026-12-09T02:00:00Z');
+    const project = {
+      projectCreatedAt,
+      snapshotCreatedAt: projectCreatedAt,
+      termStart: new Date('2026-12-07'),
+      termEnd: new Date('2027-01-06'),
+    };
+    const schedule = reportingSchedule(project, 0);
+    expect(scheduledPeriod(schedule, rules, 1)).toBeNull();
+    expect(scheduledPeriod(schedule, rules, 2)?.dueAt).toEqual(
+      new Date('2026-12-29T16:59:59.999Z'),
+    );
+    const nearEnd = reportingSchedule(
+      { ...project, projectCreatedAt: new Date('2026-12-27') },
+      0,
+    );
+    expect([1, 2, 3].map((n) => scheduledPeriod(nearEnd, rules, n))).toEqual([
+      null,
+      null,
+      null,
+    ]);
   });
 });

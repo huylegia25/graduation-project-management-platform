@@ -180,7 +180,7 @@ export class ProjectsService {
     const { tenant } = actor;
     try {
       const id = await this.database.getClient().$transaction(async (tx) => {
-        await assertTermOpen(tx, tenant, dto.termId, true);
+        await assertTermOpen(tx, tenant, dto.termId);
         const source = await this.workflow.findPublishedSource(
           tenant,
           dto.termId,
@@ -197,7 +197,10 @@ export class ProjectsService {
         for (const lecturerId of dto.supervisorIds) {
           await assertActiveUser(tx, tenant, lecturerId, 'LECTURER');
         }
-        await assertStudentsEligible(tx, tenant, dto.studentIds);
+        await assertStudentsEligible(tx, tenant, dto.studentIds, dto.termId, {
+          checkProjectsAcrossTerms: true,
+          crossTermRegistrationStudentIds: dto.studentIds,
+        });
         const project = await tx.project.create({
           data: {
             universityId: tenant.universityId,

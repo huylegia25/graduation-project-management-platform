@@ -20,9 +20,11 @@ import type {
   SubmitReportDto,
 } from './dto/activities.dto.js';
 import {
-  currentPeriodNumber,
+  lastOpenPeriod,
   MAX_LISTED_PERIODS,
-  periodAt,
+  REPORT_SCHEDULE_CUTOVER,
+  reportingSchedule,
+  scheduledPeriod,
   progressRules,
   type ProgressRules,
 } from './schedule.js';
@@ -124,6 +126,7 @@ export class ProgressReportsService {
   constructor(
     @Inject(DatabaseService) private readonly database: DatabaseService,
     @Inject(ACTIVITY_CLOCK) private readonly now: ActivityClock,
+    @Inject(REPORT_SCHEDULE_CUTOVER) private readonly cutover: () => number,
   ) {}
 
   async list(actor: Actor, projectId: string): Promise<ProgressView> {
@@ -141,7 +144,8 @@ export class ProgressReportsService {
     });
     const byPeriod = new Map(reports.map((r) => [r.periodNumber, r]));
     const now = this.now();
-    const current = currentPeriodNumber(context.snapshotCreatedAt, rules, now);
+    const schedule = reportingSchedule(context, this.cutover());
+    const current = lastOpenPeriod(schedule, rules, now);
     const numbers = new Set<number>(byPeriod.keys());
     for (
       let n = Math.max(1, current - MAX_LISTED_PERIODS + 1);
@@ -153,7 +157,7 @@ export class ProgressReportsService {
     const mutable = isMutable(context);
     const periods = [...numbers]
       .sort((a, b) => b - a)
-      .map((number): PeriodView => {
+      .flatMap((number): PeriodView[] => {
         const row = byPeriod.get(number);
         const period = row
           ? {
@@ -162,7 +166,8 @@ export class ProgressReportsService {
               end: row.periodEnd.toISOString().slice(0, 10),
               dueAt: row.dueAt,
             }
-          : periodAt(context.snapshotCreatedAt, rules, number);
+          : scheduledPeriod(schedule, rules, number);
+        if (!period) return [];
         const overdue = now.getTime() > period.dueAt.getTime();
         const state: PeriodState = row
           ? row.status
@@ -171,21 +176,23 @@ export class ProgressReportsService {
             : rules.allowLateSubmission
               ? 'OVERDUE'
               : 'MISSED';
-        return {
-          ...period,
-          state,
-          canSubmit:
-            mutable &&
-            actor.role === 'STUDENT' &&
-            context.isActiveStudent &&
-            (row ? row.status === 'REVISION_REQUESTED' : state !== 'MISSED'),
-          canReview:
-            mutable &&
-            actor.role === 'LECTURER' &&
-            context.isSupervisor &&
-            row?.status === 'SUBMITTED',
-          report: row ? toReport(row) : null,
-        };
+        return [
+          {
+            ...period,
+            state,
+            canSubmit:
+              mutable &&
+              actor.role === 'STUDENT' &&
+              context.isActiveStudent &&
+              (row ? row.status === 'REVISION_REQUESTED' : state !== 'MISSED'),
+            canReview:
+              mutable &&
+              actor.role === 'LECTURER' &&
+              context.isSupervisor &&
+              row?.status === 'SUBMITTED',
+            report: row ? toReport(row) : null,
+          },
+        ];
       });
     return { rules, readOnly: !mutable, periods };
   }
@@ -213,16 +220,6 @@ export class ProgressReportsService {
         await lockProject(tx, actor, projectId);
         await lockEligibleStudents(tx, actor.tenant, [actor.userId]);
         const now = this.now();
-        const current = currentPeriodNumber(
-          context.snapshotCreatedAt,
-          rules,
-          now,
-        );
-        if (dto.periodNumber < 1 || dto.periodNumber > current) {
-          throw new CodedConflictException(
-            ERROR_CODES.REPORT_PERIOD_NOT_AVAILABLE,
-          );
-        }
         const existing = await tx.progressReport.findUnique({
           where: {
             projectId_periodNumber: {
@@ -252,11 +249,17 @@ export class ProgressReportsService {
           });
           return existing.id;
         }
-        const period = periodAt(
-          context.snapshotCreatedAt,
-          rules,
-          dto.periodNumber,
-        );
+        const schedule = reportingSchedule(context, this.cutover());
+        const current = lastOpenPeriod(schedule, rules, now);
+        const period =
+          dto.periodNumber >= 1 && dto.periodNumber <= current
+            ? scheduledPeriod(schedule, rules, dto.periodNumber)
+            : null;
+        if (!period) {
+          throw new CodedConflictException(
+            ERROR_CODES.REPORT_PERIOD_NOT_AVAILABLE,
+          );
+        }
         const late = now.getTime() > period.dueAt.getTime();
         if (late && !rules.allowLateSubmission) {
           throw new CodedConflictException(ERROR_CODES.REPORT_PERIOD_CLOSED);

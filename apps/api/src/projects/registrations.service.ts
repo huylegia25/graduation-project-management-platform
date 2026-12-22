@@ -14,7 +14,6 @@ import { CodedConflictException, ERROR_CODES } from '../common/error-codes.js';
 import { ValidationFailedException } from '../common/validation.js';
 import { DatabaseService } from '../database/database.service.js';
 import { WorkflowConfigurationService } from '../workflow/workflow-configuration.service.js';
-import { academicDate } from '../common/academic-calendar.js';
 import { writeAudit } from './audit.js';
 import type {
   RegistrationListQueryDto,
@@ -48,9 +47,7 @@ export interface Paged<T> {
 }
 
 const include = {
-  term: {
-    select: { id: true, code: true, name: true, status: true, endDate: true },
-  },
+  term: { select: { id: true, code: true, name: true, status: true } },
   student: { select: { id: true, fullName: true, email: true } },
   members: {
     orderBy: [{ createdAt: 'asc' as const }, { studentId: 'asc' as const }],
@@ -98,7 +95,6 @@ export interface RegistrationView {
   rules: ReturnType<typeof topicRules>;
   /** Whether the caller may approve/reject/request revision right now. */
   canReview: boolean;
-  termExpired: boolean;
   /** Representative only: edit/resubmit/withdraw rights. */
   canWithdraw: boolean;
   /** The caller is a non-representative member who still has to answer. */
@@ -156,12 +152,7 @@ function toView(row: Row, actor: Actor, graduated: boolean): RegistrationView {
   const mine = row.members.find((m) => m.studentId === actor.userId);
   return {
     id: row.id,
-    term: {
-      id: row.term.id,
-      code: row.term.code,
-      name: row.term.name,
-      status: row.term.status,
-    },
+    term: row.term,
     student: row.student,
     members: row.members.map((m) => ({
       ...m.student,
@@ -179,7 +170,6 @@ function toView(row: Row, actor: Actor, graduated: boolean): RegistrationView {
     workflowStatus: row.configuration.status,
     rules: rulesOf(row),
     canReview: reviewable(row, actor),
-    termExpired: row.term.endDate < academicDate(),
     canWithdraw:
       actor.role === 'STUDENT' &&
       !graduated &&
@@ -218,7 +208,6 @@ export class RegistrationsService {
       client.academicTerm.findMany({
         where: scopeToUniversity(tenant, {
           status: { not: 'CLOSED' as const },
-          endDate: { gte: academicDate() },
         }),
         orderBy: { startDate: 'desc' },
         select: { id: true, code: true, name: true, status: true },
@@ -346,7 +335,7 @@ export class RegistrationsService {
     const { tenant } = actor;
     try {
       const id = await this.database.getClient().$transaction(async (tx) => {
-        await assertTermOpen(tx, tenant, dto.termId, true);
+        await assertTermOpen(tx, tenant, dto.termId);
         const source = await this.workflow.findPublishedSource(
           tenant,
           dto.termId,
@@ -378,7 +367,16 @@ export class RegistrationsService {
           ]);
         }
         const memberIds = dto.memberStudentIds ?? [];
-        await assertStudentsEligible(tx, tenant, [actor.userId, ...memberIds]);
+        await assertStudentsEligible(
+          tx,
+          tenant,
+          [actor.userId, ...memberIds],
+          dto.termId,
+          {
+            checkProjectsAcrossTerms: true,
+            crossTermRegistrationStudentIds: [actor.userId],
+          },
+        );
         const now = new Date();
         const created = await tx.registrationRequest.create({
           data: {
@@ -477,8 +475,9 @@ export class RegistrationsService {
           tx,
           tenant,
           row.members
-            .filter((m) => m.status === 'CONFIRMED')
+            .filter((m) => m.status !== 'DECLINED')
             .map((m) => m.studentId),
+          row.academicTermId,
           { excludeRequestId: id },
         );
         await tx.registrationRequest.update({
@@ -540,12 +539,7 @@ export class RegistrationsService {
             ERROR_CODES.REGISTRATION_NOT_REVIEWABLE,
           );
         }
-        await assertTermOpen(
-          tx,
-          tenant,
-          row.academicTermId,
-          dto.decision === 'APPROVE',
-        );
+        await assertTermOpen(tx, tenant, row.academicTermId);
 
         if (dto.decision !== 'APPROVE') {
           const rejected = dto.decision === 'REJECT';
@@ -593,9 +587,16 @@ export class RegistrationsService {
           throw new CodedConflictException(ERROR_CODES.MEMBERS_NOT_CONFIRMED);
         }
         const studentIds = row.members.map((m) => m.studentId);
-        await assertStudentsEligible(tx, tenant, studentIds, {
-          excludeRequestId: id,
-        });
+        await assertStudentsEligible(
+          tx,
+          tenant,
+          studentIds,
+          row.academicTermId,
+          {
+            excludeRequestId: id,
+            checkProjectsAcrossTerms: true,
+          },
+        );
 
         const project = await tx.project.create({
           data: {
@@ -728,9 +729,13 @@ export class RegistrationsService {
         }
         await assertTermOpen(tx, tenant, row.academicTermId);
         if (dto.decision === 'CONFIRM') {
-          await assertStudentsEligible(tx, tenant, [actor.userId], {
-            excludeRequestId: id,
-          });
+          await assertStudentsEligible(
+            tx,
+            tenant,
+            [actor.userId],
+            row.academicTermId,
+            { excludeRequestId: id, checkProjectsAcrossTerms: true },
+          );
         } else {
           await lockEligibleStudents(tx, tenant, [actor.userId]);
         }

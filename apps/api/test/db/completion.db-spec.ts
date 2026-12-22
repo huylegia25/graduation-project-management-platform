@@ -9,10 +9,6 @@ import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../../src/app.module.js';
 import { configureApp } from '../../src/app.setup.js';
-import {
-  academicDate,
-  afterAcademicDate,
-} from '../../src/common/academic-calendar.js';
 import { WORKFLOW_COMPONENT_DEFINITION_SEEDS } from '../../src/database/seed/workflow-component-definitions.data.js';
 import { ACTIVITY_CLOCK } from '../../src/projects/activity-context.js';
 import {
@@ -78,11 +74,7 @@ describe('Milestone 7 evaluation and completion (disposable PostgreSQL)', () => 
   let lecturerA2: Actor;
   let uniA: string;
   let counter = 0;
-  let activityNow: Date | undefined;
-  const calendar = (days: number) =>
-    new Date(academicDate().getTime() + days * 86_400_000)
-      .toISOString()
-      .slice(0, 10);
+  let activityOffsetDays = 0;
   const previousStorage = process.env.DOCUMENT_STORAGE_DIR;
 
   const http = () => request(app.getHttpServer());
@@ -118,8 +110,8 @@ describe('Milestone 7 evaluation and completion (disposable PostgreSQL)', () => 
   const newTerm = async (components: object[]) => {
     const { rows } = await sql.query<{ id: string }>(
       `INSERT INTO academic_terms (university_id, code, name, start_date, end_date, status, updated_at)
-       VALUES ($1, $2, $2, $3, $4, 'ACTIVE'::term_status, now()) RETURNING id`,
-      [uniA, `t-${++counter}`, calendar(-14), calendar(6)],
+       VALUES ($1, $2, $2, '2026-09-01', '2027-01-15', 'ACTIVE'::term_status, now()) RETURNING id`,
+      [uniA, `t-${++counter}`],
     );
     const term = rows[0].id;
     const draft = `/admin/terms/${term}/workflow/draft`;
@@ -146,19 +138,8 @@ describe('Milestone 7 evaluation and completion (disposable PostgreSQL)', () => 
     expect(res.status).toBe(201);
     return res.body.id as string;
   };
-  const complete = async (project: string, token = adminA.token) => {
-    const { rows } = await sql.query<{ endDate: string }>(
-      `SELECT t.end_date::text AS "endDate" FROM projects p JOIN academic_terms t ON t.id = p.academic_term_id WHERE p.id = $1`,
-      [project],
-    );
-    const previous = activityNow;
-    activityNow = afterAcademicDate(new Date(rows[0].endDate));
-    try {
-      return await call('post', `/projects/${project}/complete`, token);
-    } finally {
-      activityNow = previous;
-    }
-  };
+  const complete = (project: string, token = adminA.token) =>
+    call('post', `/projects/${project}/complete`, token);
   const confirm = (project: string, token: string) =>
     call('post', `/projects/${project}/completion/confirm`, token);
   const evaluate = (project: string, token = adminA.token, body = EVALUATION) =>
@@ -167,6 +148,7 @@ describe('Milestone 7 evaluation and completion (disposable PostgreSQL)', () => 
     project: string,
     s: Actor,
     supervisor = lecturerA,
+    afterReport?: () => Promise<void>,
   ) => {
     const report = await call(
       'post',
@@ -185,6 +167,7 @@ describe('Milestone 7 evaluation and completion (disposable PostgreSQL)', () => 
         )
       ).status,
     ).toBe(200);
+    await afterReport?.();
     const doc = await http()
       .post(`/api/v1/projects/${project}/documents?filename=thesis.pdf`)
       .set('Authorization', `Bearer ${s.token}`)
@@ -231,7 +214,7 @@ describe('Milestone 7 evaluation and completion (disposable PostgreSQL)', () => 
       imports: [AppModule],
     })
       .overrideProvider(ACTIVITY_CLOCK)
-      .useValue(() => activityNow ?? new Date())
+      .useValue(() => new Date(Date.now() + activityOffsetDays * 86_400_000))
       .compile();
     app = moduleRef.createNestApplication<TestApp>();
     configureApp(app);
@@ -300,12 +283,12 @@ describe('Milestone 7 evaluation and completion (disposable PostgreSQL)', () => 
     await inbox(member.token, '?page=0').expect(400);
 
     const publishTerm = async (code: string, components: object[]) => {
-      const next = code === 'next-demo';
       const term = await call('post', '/admin/terms', admin, {
         code,
         name: code,
-        startDate: calendar(next ? 7 : -14),
-        endDate: calendar(next ? 14 : 6),
+        startDate: '2026-09-01',
+        endDate: '2027-01-15',
+        status: 'ACTIVE',
       }).expect(201);
       const path = `/admin/terms/${term.body.id}/workflow/draft`;
       await call('put', path, admin, { components }).expect(200);
@@ -369,7 +352,7 @@ describe('Milestone 7 evaluation and completion (disposable PostgreSQL)', () => 
     for (const participant of [representative, member, supervisor]) {
       await confirm(project, participant.token).expect(200);
     }
-    expect((await complete(project, admin)).status).toBe(200);
+    await complete(project, admin).expect(200);
     const history = await call(
       'get',
       `/projects/${project}/completion`,
@@ -447,21 +430,35 @@ describe('Milestone 7 evaluation and completion (disposable PostgreSQL)', () => 
     expect(blocked.status).toBe(409);
     expect(blocked.body.code).toBe('COMPLETION_REQUIREMENTS_NOT_MET');
 
-    const beforeWork = await call(
-      'get',
-      `/projects/${project}/completion`,
-      s.token,
+    const assertBlocked = async (
+      reason: string,
+      evaluationBlocked: boolean,
+    ) => {
+      for (const token of [s.token, lecturerA.token]) {
+        const view = await call(
+          'get',
+          `/projects/${project}/completion`,
+          token,
+        );
+        expect(view.body).toMatchObject({
+          canConfirm: false,
+          confirmationBlockedReason: expect.stringContaining(reason),
+        });
+        expect((await confirm(project, token)).body.code).toBe(
+          'COMPLETION_REQUIREMENTS_NOT_MET',
+        );
+      }
+      if (evaluationBlocked) {
+        expect((await evaluate(project)).body.code).toBe(
+          'COMPLETION_REQUIREMENTS_NOT_MET',
+        );
+      }
+    };
+    await assertBlocked('No progress report', true);
+    await approveActivities(project, s, lecturerA, () =>
+      assertBlocked('No final document', true),
     );
-    expect(beforeWork.body).toMatchObject({
-      canConfirm: false,
-      confirmationBlockedReason: expect.stringContaining('no submission'),
-    });
-    for (const token of [s.token, lecturerA.token]) {
-      expect((await confirm(project, token)).body.code).toBe(
-        'COMPLETION_REQUIREMENTS_NOT_MET',
-      );
-    }
-    await approveActivities(project, s);
+    await assertBlocked('No official evaluation', false);
     expect((await complete(project)).body.code).toBe(
       'COMPLETION_REQUIREMENTS_NOT_MET',
     );
@@ -470,25 +467,6 @@ describe('Milestone 7 evaluation and completion (disposable PostgreSQL)', () => 
     expect((await evaluate(project, lecturerA.token)).status).toBe(403);
     expect((await evaluate(project, s.token)).status).toBe(403);
     expect((await evaluate(project, adminB.token)).status).toBe(404);
-    const afterWork = await call(
-      'get',
-      `/projects/${project}/completion`,
-      s.token,
-    );
-    expect(afterWork.body).toMatchObject({
-      canConfirm: true,
-      confirmationBlockedReason: null,
-      evaluation: null,
-    });
-    expect((await confirm(project, s.token)).status).toBe(200);
-    expect(
-      (
-        await evaluate(project, adminA.token, {
-          ...EVALUATION,
-          defenseDate: '2099-01-01',
-        })
-      ).status,
-    ).toBe(400);
     expect(
       (await evaluate(project, adminA.token, { ...EVALUATION, result: '' }))
         .status,
@@ -504,6 +482,7 @@ describe('Milestone 7 evaluation and completion (disposable PostgreSQL)', () => 
     // Confirmations: only project members, once each.
     expect((await confirm(project, lecturerA2.token)).status).toBe(404);
     expect((await confirm(project, adminA.token)).status).toBe(403);
+    expect((await confirm(project, s.token)).status).toBe(200);
     expect((await confirm(project, s.token)).body.code).toBe(
       'CONFIRMATION_ALREADY_RECORDED',
     );
@@ -563,6 +542,12 @@ describe('Milestone 7 evaluation and completion (disposable PostgreSQL)', () => 
     );
     expect((await complete(disabled)).status).toBe(200);
 
+    const s4 = await student();
+    const optional = await newProject([completion(true, true, false)], [s4]);
+    expect((await confirm(optional, lecturerA.token)).status).toBe(200);
+    expect((await confirm(optional, s4.token)).status).toBe(200);
+    expect((await complete(optional)).status).toBe(200);
+
     // Reports enabled: at least one approved report is needed.
     const s3 = await student();
     const reports = await newProject(
@@ -574,65 +559,41 @@ describe('Milestone 7 evaluation and completion (disposable PostgreSQL)', () => 
     );
   });
 
-  it('blocks early completion and distinguishes two mandatory periods from submitted reports', async () => {
+  it('completes before term end with one approved report and other periods missed', async () => {
     const s = await student();
     const project = await newProject(
-      [progress, completion(false, false, false)],
+      [
+        {
+          ...progress,
+          settings: { ...progress.settings, allowLateSubmission: false },
+        },
+        documents,
+        completion(false, false, false),
+      ],
       [s],
     );
-    await sql.query(
-      `UPDATE academic_terms SET end_date = $2 WHERE id = (SELECT academic_term_id FROM projects WHERE id = $1)`,
-      [project, calendar(13)],
-    );
-    const view = () => call('get', `/projects/${project}/completion`, s.token);
-    const submit = (periodNumber: number) =>
-      call('post', `/projects/${project}/progress-reports`, s.token, {
-        periodNumber,
-        content: 'Project progress',
-      });
-    const review = (reportId: string, decision: string) =>
-      call(
-        'post',
-        `/projects/${project}/progress-reports/${reportId}/review`,
-        lecturerA.token,
-        {
-          decision,
-          ...(decision === 'REQUEST_REVISION'
-            ? { feedback: 'Clarify the work done' }
-            : {}),
-        },
-      );
-    expect((await complete(project)).body.code).toBe(
-      'COMPLETION_REQUIREMENTS_NOT_MET',
-    );
-    const first = await submit(1).expect(201);
-    await review(first.body.id, 'APPROVE').expect(200);
-    expect((await complete(project)).body.code).toBe(
-      'COMPLETION_REQUIREMENTS_NOT_MET',
-    );
-    activityNow = new Date(Date.now() + 7 * 86_400_000);
+    await approveActivities(project, s);
+    activityOffsetDays = 21;
     try {
-      const second = await submit(2).expect(201);
-      expect((await complete(project)).body.code).toBe(
-        'COMPLETION_REQUIREMENTS_NOT_MET',
+      const reports = await call(
+        'get',
+        `/projects/${project}/progress-reports`,
+        s.token,
       );
-      await review(second.body.id, 'REQUEST_REVISION').expect(200);
-      expect((await complete(project)).body.code).toBe(
-        'COMPLETION_REQUIREMENTS_NOT_MET',
+      expect(reports.body.periods).toContainEqual(
+        expect.objectContaining({ state: 'MISSED', report: null }),
       );
-      await submit(2).expect(201);
-      await review(second.body.id, 'APPROVE').expect(200);
-      const early = await view().expect(200);
-      expect(early.body.requirements).toContainEqual(
-        expect.objectContaining({ key: 'TERM_ENDED', met: false }),
+      const result = await complete(project);
+      expect(result.status).toBe(200);
+      const { rows } = await sql.query<{ before_end: boolean }>(
+        `SELECT (p.completed_at AT TIME ZONE INTERVAL '+07:00')::date < t.end_date AS before_end
+          FROM projects p JOIN academic_terms t ON t.id = p.academic_term_id WHERE p.id = $1`,
+        [project],
       );
-      await call('post', `/projects/${project}/complete`, adminA.token).expect(
-        409,
-      );
+      expect(rows[0].before_end).toBe(true);
     } finally {
-      activityNow = undefined;
+      activityOffsetDays = 0;
     }
-    expect((await complete(project)).status).toBe(200);
   });
 
   it('refuses cancelled projects and restricts roles', async () => {

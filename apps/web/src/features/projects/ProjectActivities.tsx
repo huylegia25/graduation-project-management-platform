@@ -413,11 +413,6 @@ function CompletionPanel({
                 <Typography variant="body2">{r.detail}</Typography>
               </Stack>
             ))}
-            {!!data.missingDueReports && (
-              <Alert severity="warning">
-                Reporting periods past their deadline with no submission: {data.missingDueReports}.
-              </Alert>
-            )}
             <Typography variant="subtitle2">Official evaluation</Typography>
             {data.evaluation ? (
               <Typography variant="body2">
@@ -442,6 +437,9 @@ function CompletionPanel({
             )}
             {data.canEvaluate && (
               <Stack spacing={1}>
+                {data.evaluationBlockedReason && (
+                  <Alert severity="info">{data.evaluationBlockedReason}</Alert>
+                )}
                 <TextField
                   label="Defense date"
                   type="date"
@@ -466,7 +464,7 @@ function CompletionPanel({
                 <Box>
                   <Button
                     variant="outlined"
-                    disabled={busy || evaluationInvalid}
+                    disabled={busy || evaluationInvalid || Boolean(data.evaluationBlockedReason)}
                     onClick={() =>
                       void run(
                         () =>
@@ -516,7 +514,7 @@ function CompletionPanel({
                 <Button
                   variant="contained"
                   color="success"
-                  disabled={busy || !data.eligible}
+                  disabled={busy}
                   onClick={() =>
                     void run(
                       () => activitiesApi.completeProject(projectId),

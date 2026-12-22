@@ -257,9 +257,8 @@ export class ProjectDocumentsService {
 
     const key = newStorageKey(context.universityId, projectId);
     await this.storage.put(key, bytes);
-    let id: string;
     try {
-      id = await client.$transaction(async (tx) => {
+      const id = await client.$transaction(async (tx) => {
         const fresh = await loadActivity(
           tx,
           actor,
@@ -297,6 +296,11 @@ export class ProjectDocumentsService {
         });
         return row.id;
       });
+      const row = await client.projectDocument.findUniqueOrThrow({
+        where: { id },
+        include: documentInclude,
+      });
+      return toView(row, context, actor);
     } catch (error) {
       await this.storage.remove(key).catch(() => undefined);
       if (
@@ -309,12 +313,6 @@ export class ProjectDocumentsService {
       }
       throw error;
     }
-    // A read failure after commit must not remove the committed document's bytes.
-    const row = await client.projectDocument.findUniqueOrThrow({
-      where: { id },
-      include: documentInclude,
-    });
-    return toView(row, context, actor);
   }
 
   async download(

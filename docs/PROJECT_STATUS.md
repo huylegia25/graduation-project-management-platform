@@ -1,11 +1,10 @@
 # Project Status
 
-Last updated: 2026-12-21 (pre-defense business rule hardening)
+Last updated: 2026-12-21 (Production registration review hotfix)
 
 ## Summary
 
-- **Post-handover registration review hotfix:** PR #17 was squash-merged as `1845590` and the owner confirmed completion. Vercel Production logged `P2028` at the reported failure time. A resubmitted two-student group approval reproduced it on disposable PostgreSQL. [Incident and regression evidence](./reports/PRODUCTION_REGISTRATION_REVIEW_HOTFIX.md).
-- **Pre-defense hardening:** The hotfix branch contains term and eligibility safeguards, completion after the end of term, and mandatory-report and individual-confirmation checks. Hosted data and migration verification remain a later release gate. [Audit, migration impact and verification checklist](./reports/BUSINESS_RULE_HARDENING.md).
+- **Post-handover registration review hotfix:** Vercel Production logged `P2028` at the reported failure time. The resubmitted two-student group approval reproduced the error on disposable PostgreSQL. The hotfix is on a dedicated branch pending review and hosted approval verification. [Incident and regression evidence](./reports/PRODUCTION_REGISTRATION_REVIEW_HOTFIX.md).
 
 - **Milestone 6: COMPLETED.** PR #11 was squash-merged into `main` as `f0d1f1e` ("feat: Milestone 6 progress
   reporting, final document submission and private storage (#11)"); local `main` was fast-forwarded to it. Recorded

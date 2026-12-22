@@ -2,9 +2,8 @@
  * Completion eligibility of a project, derived only from the project's immutable workflow
  * snapshot and its recorded activity (Milestone 7).
  *
- * - Completion waits for the end of the academic term.
- * - PROGRESS_REPORTING enabled: each deadline within the term has a report,
- *   and every submitted report is approved.
+ * - PROGRESS_REPORTING enabled: at least one report exists and every report is APPROVED
+ *   (no submitted or revision-requested report may stay unresolved).
  * - FINAL_DOCUMENT_SUBMISSION enabled: the latest document version is APPROVED.
  * - PROJECT_COMPLETION enabled: its settings add the student confirmation, supervisor
  *   confirmation and recorded evaluation requirements.
@@ -14,7 +13,6 @@
 export const PROJECT_COMPLETION = 'PROJECT_COMPLETION';
 
 export type RequirementKey =
-  | 'TERM_ENDED'
   | 'PROGRESS_REPORTS_APPROVED'
   | 'FINAL_DOCUMENT_APPROVED'
   | 'EVALUATION_RECORDED'
@@ -39,8 +37,6 @@ export interface Requirement {
 export interface CompletionInput {
   components: readonly { key: string; enabled: boolean; settings: unknown }[];
   reportStatuses: readonly string[];
-  missingRequiredReports: number;
-  termEnded: boolean;
   latestDocumentStatus: string | null;
   hasEvaluation: boolean;
   studentIds: readonly string[];
@@ -74,22 +70,14 @@ const countConfirmed = (
   confirmed: ReadonlySet<string>,
 ): string => `${ids.filter((id) => confirmed.has(id)).length} of ${ids.length}`;
 
-/** Only the requirements that apply to this project's snapshot, each with its current state. */
-export function evaluateCompletion(input: CompletionInput): {
-  rules: CompletionRules;
-  requirements: Requirement[];
-  eligible: boolean;
-} {
-  const rules = completionRules(input.components);
-  const requirements: Requirement[] = [
-    {
-      key: 'TERM_ENDED',
-      met: input.termEnded,
-      detail: input.termEnded
-        ? 'The academic term has ended.'
-        : 'Administrative completion is available after the last day of the academic term.',
-    },
-  ];
+/** Work that must be approved before recording an official evaluation. */
+export function academicWorkRequirements(
+  input: Pick<
+    CompletionInput,
+    'components' | 'reportStatuses' | 'latestDocumentStatus'
+  >,
+): Requirement[] {
+  const requirements: Requirement[] = [];
 
   if (enabledKey(input.components, 'PROGRESS_REPORTING')) {
     const approved = input.reportStatuses.filter(
@@ -98,14 +86,12 @@ export function evaluateCompletion(input: CompletionInput): {
     requirements.push({
       key: 'PROGRESS_REPORTS_APPROVED',
       met:
-        input.missingRequiredReports === 0 &&
+        input.reportStatuses.length > 0 &&
         approved === input.reportStatuses.length,
       detail:
-        input.missingRequiredReports > 0
-          ? `${input.missingRequiredReports} required reporting period(s) have no submission. ${approved} of ${input.reportStatuses.length} submitted reports approved.`
-          : input.reportStatuses.length === 0
-            ? 'No progress reports are due within this term.'
-            : `${approved} of ${input.reportStatuses.length} submitted reports approved.`,
+        input.reportStatuses.length === 0
+          ? 'No progress report has been submitted.'
+          : `${approved} of ${input.reportStatuses.length} submitted reports approved.`,
     });
   }
   if (enabledKey(input.components, 'FINAL_DOCUMENT_SUBMISSION')) {
@@ -118,6 +104,17 @@ export function evaluateCompletion(input: CompletionInput): {
           : `Latest document version is ${input.latestDocumentStatus}.`,
     });
   }
+  return requirements;
+}
+
+/** Only the requirements that apply to this project's snapshot, each with its current state. */
+export function evaluateCompletion(input: CompletionInput): {
+  rules: CompletionRules;
+  requirements: Requirement[];
+  eligible: boolean;
+} {
+  const rules = completionRules(input.components);
+  const requirements = academicWorkRequirements(input);
   if (rules.requireEvaluationRecorded) {
     requirements.push({
       key: 'EVALUATION_RECORDED',

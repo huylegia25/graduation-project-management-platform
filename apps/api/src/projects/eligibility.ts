@@ -67,7 +67,12 @@ export async function assertStudentsEligible(
   client: Client,
   tenant: TenantContext,
   studentIds: readonly string[],
-  options: { excludeRequestId?: string } = {},
+  termId: string,
+  options: {
+    excludeRequestId?: string;
+    checkProjectsAcrossTerms?: boolean;
+    crossTermRegistrationStudentIds?: readonly string[];
+  } = {},
 ): Promise<void> {
   const ids = await lockEligibleStudents(client, tenant, studentIds);
   const project = await client.projectStudent.findFirst({
@@ -75,6 +80,12 @@ export async function assertStudentsEligible(
       studentId: { in: ids },
       universityId: tenant.universityId,
       isActive: true,
+      OR: [
+        { academicTermId: termId },
+        ...(options.checkProjectsAcrossTerms
+          ? [{ project: { status: 'IN_PROGRESS' as const } }]
+          : []),
+      ],
     },
     select: { projectId: true },
   });
@@ -83,10 +94,18 @@ export async function assertStudentsEligible(
   }
   const claim = await client.registrationMember.findFirst({
     where: {
-      studentId: { in: ids },
       universityId: tenant.universityId,
       isActive: true,
-      status: 'CONFIRMED',
+      OR: [
+        { academicTermId: termId, studentId: { in: ids } },
+        {
+          status: 'CONFIRMED',
+          studentId: {
+            in: [...(options.crossTermRegistrationStudentIds ?? [])],
+          },
+          request: { status: { in: [...OPEN_REGISTRATION_STATUSES] } },
+        },
+      ],
       ...(options.excludeRequestId
         ? { requestId: { not: options.excludeRequestId } }
         : {}),

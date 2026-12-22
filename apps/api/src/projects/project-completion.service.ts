@@ -2,22 +2,13 @@ import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client.js';
 import type { Actor } from '../authorization/index.js';
 import { CodedConflictException, ERROR_CODES } from '../common/error-codes.js';
-import {
-  academicDate,
-  afterAcademicDate,
-} from '../common/academic-calendar.js';
 import { ValidationFailedException } from '../common/validation.js';
 import { DatabaseService } from '../database/database.service.js';
-import {
-  ACTIVITY_CLOCK,
-  lockProject,
-  PROGRESS_REPORTING,
-  visibleProjectWhere,
-  type ActivityClock,
-} from './activity-context.js';
+import { lockProject, visibleProjectWhere } from './activity-context.js';
 import { writeAudit } from './audit.js';
 import { notifyProject } from './notify.js';
 import {
+  academicWorkRequirements,
   evaluateCompletion,
   type CompletionRules,
   type Requirement,
@@ -28,8 +19,7 @@ import {
   isTerminalProject,
   lockEligibleStudents,
 } from './eligibility.js';
-import { assertTermOpen, type Client } from './project-workflow.js';
-import { missingDueReportCount, progressRules } from './schedule.js';
+import type { Client } from './project-workflow.js';
 
 /** Roles that may record evaluations and complete projects (provisional policy, OQ-012). */
 export const EVALUATOR_ROLE = 'UNIVERSITY_ADMIN';
@@ -52,7 +42,6 @@ export interface CompletionView {
   rules: CompletionRules;
   requirements: Requirement[];
   eligible: boolean;
-  missingDueReports: number | null;
   evaluation: EvaluationView | null;
   evaluationHistory: EvaluationView[];
   confirmations: {
@@ -62,6 +51,7 @@ export interface CompletionView {
     confirmedAt: Date | null;
   }[];
   canEvaluate: boolean;
+  evaluationBlockedReason: string | null;
   canConfirm: boolean;
   confirmationBlockedReason: string | null;
   canComplete: boolean;
@@ -72,6 +62,36 @@ export interface CompletionView {
 const evaluationInclude = {
   recordedBy: { select: { id: true, fullName: true } },
 } satisfies Prisma.ProjectEvaluationInclude;
+
+const academicWorkSelect = {
+  snapshots: {
+    select: {
+      components: {
+        select: { componentKey: true, isEnabled: true, settings: true },
+      },
+    },
+  },
+  progressReports: { select: { status: true } },
+  documents: {
+    orderBy: { versionNumber: 'desc' },
+    take: 1,
+    select: { status: true },
+  },
+} satisfies Prisma.ProjectSelect;
+
+function academicWork(
+  project: Prisma.ProjectGetPayload<{ select: typeof academicWorkSelect }>,
+) {
+  return {
+    components: (project.snapshots[0]?.components ?? []).map((c) => ({
+      key: c.componentKey,
+      enabled: c.isEnabled,
+      settings: c.settings,
+    })),
+    reportStatuses: project.progressReports.map((r) => r.status),
+    latestDocumentStatus: project.documents[0]?.status ?? null,
+  };
+}
 
 const toEvaluation = (
   row: Prisma.ProjectEvaluationGetPayload<{
@@ -105,7 +125,6 @@ function parseDate(value: string): Date {
 export class ProjectCompletionService {
   constructor(
     @Inject(DatabaseService) private readonly database: DatabaseService,
-    @Inject(ACTIVITY_CLOCK) private readonly now: ActivityClock,
   ) {}
 
   async get(actor: Actor, projectId: string): Promise<CompletionView> {
@@ -119,14 +138,22 @@ export class ProjectCompletionService {
     dto: RecordEvaluationDto,
   ): Promise<CompletionView> {
     const defenseDate = parseDate(dto.defenseDate);
-    if (defenseDate > academicDate()) {
-      throw new ValidationFailedException([
-        { field: 'defenseDate', rules: ['mustNotBeInFuture'] },
-      ]);
-    }
     await this.database.getClient().$transaction(async (tx) => {
-      const context = await this.assertEditable(tx, actor, projectId);
+      await this.assertEditable(tx, actor, projectId);
       await lockProject(tx, actor, projectId);
+      const context = await tx.project.findFirstOrThrow({
+        where: visibleProjectWhere(actor, { id: projectId }),
+        select: {
+          universityId: true,
+          academicTermId: true,
+          ...academicWorkSelect,
+        },
+      });
+      if (academicWorkRequirements(academicWork(context)).some((r) => !r.met)) {
+        throw new CodedConflictException(
+          ERROR_CODES.COMPLETION_REQUIREMENTS_NOT_MET,
+        );
+      }
       const latest = await tx.projectEvaluation.findFirst({
         where: { projectId },
         orderBy: { versionNumber: 'desc' },
@@ -160,7 +187,7 @@ export class ProjectCompletionService {
   async confirm(actor: Actor, projectId: string): Promise<CompletionView> {
     try {
       await this.database.getClient().$transaction(async (tx) => {
-        const context = await this.assertEditable(tx, actor, projectId);
+        await this.assertEditable(tx, actor, projectId);
         await lockProject(tx, actor, projectId);
         if (actor.role === 'STUDENT') {
           await lockEligibleStudents(tx, actor.tenant, [actor.userId]);
@@ -189,6 +216,7 @@ export class ProjectCompletionService {
             ERROR_CODES.COMPLETION_REQUIREMENTS_NOT_MET,
           );
         }
+        const context = await this.membership(tx, actor, projectId);
         await tx.projectCompletionConfirmation.create({
           data: {
             projectId,
@@ -247,7 +275,7 @@ export class ProjectCompletionService {
         },
         data: {
           status: 'COMPLETED',
-          completedAt: this.now(),
+          completedAt: new Date(),
           completedById: actor.userId,
         },
       });
@@ -274,10 +302,10 @@ export class ProjectCompletionService {
     client: Client,
     actor: Actor,
     projectId: string,
-  ) {
+  ): Promise<void> {
     const project = await client.project.findFirst({
       where: visibleProjectWhere(actor, { id: projectId }),
-      select: { status: true, universityId: true, academicTermId: true },
+      select: { status: true, term: { select: { status: true } } },
     });
     if (!project) {
       throw new NotFoundException();
@@ -285,7 +313,19 @@ export class ProjectCompletionService {
     if (isTerminalProject(project.status)) {
       throw new CodedConflictException(ERROR_CODES.PROJECT_READ_ONLY);
     }
-    await assertTermOpen(client, actor.tenant, project.academicTermId);
+    if (project.term.status === 'CLOSED') {
+      throw new CodedConflictException(ERROR_CODES.TERM_CLOSED);
+    }
+  }
+
+  private async membership(client: Client, actor: Actor, projectId: string) {
+    const project = await client.project.findFirst({
+      where: visibleProjectWhere(actor, { id: projectId }),
+      select: { universityId: true, academicTermId: true },
+    });
+    if (!project) {
+      throw new NotFoundException();
+    }
     return project;
   }
 
@@ -300,9 +340,8 @@ export class ProjectCompletionService {
         id: true,
         status: true,
         completedAt: true,
-        cancelledAt: true,
         completedBy: { select: { id: true, fullName: true } },
-        term: { select: { status: true, endDate: true } },
+        term: { select: { status: true } },
         students: {
           where: { isActive: true },
           select: { student: { select: { id: true, fullName: true } } },
@@ -310,25 +349,12 @@ export class ProjectCompletionService {
         supervisors: {
           select: { lecturer: { select: { id: true, fullName: true } } },
         },
-        snapshots: {
-          select: {
-            createdAt: true,
-            components: {
-              select: { componentKey: true, isEnabled: true, settings: true },
-            },
-          },
-        },
+        ...academicWorkSelect,
         evaluations: {
           orderBy: { versionNumber: 'desc' },
           include: evaluationInclude,
         },
         confirmations: { select: { userId: true, confirmedAt: true } },
-        progressReports: { select: { status: true, periodNumber: true } },
-        documents: {
-          orderBy: { versionNumber: 'desc' },
-          take: 1,
-          select: { status: true },
-        },
       },
     });
     if (!project) {
@@ -339,33 +365,8 @@ export class ProjectCompletionService {
     );
     const students = project.students.map((s) => s.student);
     const supervisors = project.supervisors.map((s) => s.lecturer);
-    const snapshot = project.snapshots[0];
-    const reporting = snapshot?.components.find(
-      (c) => c.componentKey === PROGRESS_REPORTING && c.isEnabled,
-    );
-    const reportingRules = reporting ? progressRules(reporting.settings) : null;
-    const termEndsAt = afterAcademicDate(project.term.endDate);
-    const asOf = project.completedAt ?? project.cancelledAt ?? this.now();
-    const submittedPeriods = project.progressReports.map((r) => r.periodNumber);
-    const missingRequiredReports =
-      snapshot && reportingRules
-        ? missingDueReportCount(
-            snapshot.createdAt,
-            reportingRules,
-            termEndsAt,
-            submittedPeriods,
-          )
-        : 0;
     const { rules, requirements, eligible } = evaluateCompletion({
-      components: (snapshot?.components ?? []).map((c) => ({
-        key: c.componentKey,
-        enabled: c.isEnabled,
-        settings: c.settings,
-      })),
-      reportStatuses: project.progressReports.map((r) => r.status),
-      missingRequiredReports,
-      termEnded: asOf >= termEndsAt,
-      latestDocumentStatus: project.documents[0]?.status ?? null,
+      ...academicWork(project),
       hasEvaluation: project.evaluations.length > 0,
       studentIds: students.map((s) => s.id),
       supervisorIds: supervisors.map((s) => s.id),
@@ -384,22 +385,23 @@ export class ProjectCompletionService {
       (actor.role === 'LECTURER' &&
         supervisors.some((s) => s.id === actor.userId) &&
         rules.requireSupervisorConfirmation);
-    const unmetWork = requirements
-      .filter(
-        (r) =>
-          !r.met &&
-          (r.key === 'PROGRESS_REPORTS_APPROVED' ||
-            r.key === 'FINAL_DOCUMENT_APPROVED'),
-      )
-      .map((r) => r.detail);
-    const confirmationBlockedReason =
-      editable &&
-      !graduated &&
-      mine &&
-      !confirmedAt.has(actor.userId) &&
-      unmetWork.length > 0
-        ? unmetWork.join(' ')
-        : null;
+    const unmetWork = requirements.filter(
+      (r) =>
+        !r.met &&
+        (r.key === 'PROGRESS_REPORTS_APPROVED' ||
+          r.key === 'FINAL_DOCUMENT_APPROVED'),
+    );
+    const missingEvaluation = requirements.find(
+      (r) => !r.met && r.key === 'EVALUATION_RECORDED',
+    );
+    const canEvaluate = editable && actor.role === EVALUATOR_ROLE;
+    const confirmationAvailable =
+      editable && !graduated && mine && !confirmedAt.has(actor.userId);
+    const confirmationBlockedReason = confirmationAvailable
+      ? [...unmetWork, ...(missingEvaluation ? [missingEvaluation] : [])]
+          .map((r) => r.detail)
+          .join(' ') || null
+      : null;
     return {
       projectStatus: project.status,
       readOnly: terminal,
@@ -408,15 +410,6 @@ export class ProjectCompletionService {
       rules,
       requirements,
       eligible,
-      missingDueReports:
-        snapshot && reportingRules
-          ? missingDueReportCount(
-              snapshot.createdAt,
-              reportingRules,
-              new Date(Math.min(asOf.getTime(), termEndsAt.getTime())),
-              submittedPeriods,
-            )
-          : null,
       evaluation: history[0] ?? null,
       evaluationHistory: history,
       confirmations: [
@@ -433,13 +426,11 @@ export class ProjectCompletionService {
           confirmedAt: confirmedAt.get(s.id) ?? null,
         })),
       ],
-      canEvaluate: editable && actor.role === EVALUATOR_ROLE,
-      canConfirm:
-        editable &&
-        !graduated &&
-        mine &&
-        !confirmationBlockedReason &&
-        confirmedAt.get(actor.userId) === undefined,
+      canEvaluate,
+      evaluationBlockedReason: canEvaluate
+        ? unmetWork.map((r) => r.detail).join(' ') || null
+        : null,
+      canConfirm: confirmationAvailable && !confirmationBlockedReason,
       confirmationBlockedReason,
       canComplete: editable && actor.role === COMPLETION_ROLE,
       graduated,

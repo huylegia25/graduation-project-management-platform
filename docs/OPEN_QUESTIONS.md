@@ -75,9 +75,3 @@ Unresolved decisions. Do not implement irreversible choices for these without ap
 
 - Approve reusing Supabase Development with a synthetic demo university, or select a separate demo project if physical isolation is needed.
 - Confirm who needs Preview access and whether the existing protection permits browser calls across the two Preview origins. Choose any necessary Preview-only access changes before deploying. See [Demo guide](./reports/DEMO_GUIDE.md).
-
-## Post-handover stabilization follow-up
-
-- **OQ-025** Structured official outcomes and legacy evaluations. The owner deferred schema and graduation changes. Decide how to classify unsuccessful outcomes and require explicit success without rewriting historical evaluations.
-- **OQ-026** Whether a material term date edit should require append-only reconfirmation after the newly required work is approved. The final completion check already revalidates the work.
-- **OQ-027** Run the authorized aggregate Production diagnostic once a verified read-only connection is available. Review any legacy conflict without automatic data repair. [Diagnostic and compatibility assessment](reports/BUSINESS_RULE_HARDENING.md#migration-and-legacy-diagnostic)
