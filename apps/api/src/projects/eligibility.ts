@@ -4,6 +4,8 @@ import {
   type TenantContext,
 } from '../authorization/index.js';
 import { CodedConflictException, ERROR_CODES } from '../common/error-codes.js';
+import { Prisma } from '../generated/prisma/client.js';
+import { lockProjectCreationRows } from './project-creation-transaction.js';
 import type { Client } from './project-workflow.js';
 
 /** Registration states in which a request still claims its members' term. */
@@ -36,21 +38,34 @@ export async function graduatedStudentIds(
   return new Set(rows.map((r) => r.studentId));
 }
 
+async function lockStudents(
+  client: Client,
+  tenant: TenantContext,
+  studentIds: readonly string[],
+  nowait = false,
+): Promise<string[]> {
+  const ids = [...new Set(studentIds)].sort();
+  const query = Prisma.sql`
+    SELECT "id" FROM "users"
+     WHERE "id" = ANY(${ids}::uuid[])
+       AND "university_id" = ${tenant.universityId}::uuid
+       AND "role" = 'STUDENT' AND "is_active"
+     ORDER BY "id" FOR UPDATE ${nowait ? Prisma.sql`NOWAIT` : Prisma.empty}`;
+  const locked = nowait
+    ? await lockProjectCreationRows<{ id: string }[]>(client, query)
+    : await client.$queryRaw<{ id: string }[]>(query);
+  if (locked.length !== ids.length) {
+    throw new NotFoundException();
+  }
+  return ids;
+}
+
 export async function lockEligibleStudents(
   client: Client,
   tenant: TenantContext,
   studentIds: readonly string[],
 ): Promise<string[]> {
-  const ids = [...new Set(studentIds)].sort();
-  const locked = await client.$queryRaw<{ id: string }[]>`
-    SELECT "id" FROM "users"
-     WHERE "id" = ANY(${ids}::uuid[])
-       AND "university_id" = ${tenant.universityId}::uuid
-       AND "role" = 'STUDENT' AND "is_active"
-     ORDER BY "id" FOR UPDATE`;
-  if (locked.length !== ids.length) {
-    throw new NotFoundException();
-  }
+  const ids = await lockStudents(client, tenant, studentIds);
   if ((await graduatedStudentIds(client, ids)).size > 0) {
     throw new CodedConflictException(ERROR_CODES.STUDENT_GRADUATED);
   }
@@ -72,47 +87,47 @@ export async function assertStudentsEligible(
     excludeRequestId?: string;
     checkProjectsAcrossTerms?: boolean;
     crossTermRegistrationStudentIds?: readonly string[];
+    nowait?: boolean;
   } = {},
 ): Promise<void> {
-  const ids = await lockEligibleStudents(client, tenant, studentIds);
-  const project = await client.projectStudent.findFirst({
-    where: {
-      studentId: { in: ids },
-      universityId: tenant.universityId,
-      isActive: true,
-      OR: [
-        { academicTermId: termId },
-        ...(options.checkProjectsAcrossTerms
-          ? [{ project: { status: 'IN_PROGRESS' as const } }]
-          : []),
-      ],
-    },
-    select: { projectId: true },
-  });
-  if (project) {
+  const ids = await lockStudents(client, tenant, studentIds, options.nowait);
+  // Read after locking in a separate statement. A snapshot taken before waiting
+  // on the student rows would not necessarily include the winner's project.
+  const [eligibility] = await client.$queryRaw<
+    { graduated: boolean; has_project: boolean; has_registration: boolean }[]
+  >`
+    SELECT
+      COALESCE(bool_or(p.status = 'COMPLETED'), false) AS graduated,
+      COALESCE(bool_or(
+        s.is_active AND (s.academic_term_id = ${termId}::uuid
+          OR (${options.checkProjectsAcrossTerms ?? false}::boolean AND p.status = 'IN_PROGRESS'))
+      ), false) AS has_project,
+      EXISTS (
+        SELECT FROM registration_members m
+        JOIN registration_requests r
+          ON r.id = m.request_id AND r.university_id = m.university_id
+        WHERE m.university_id = ${tenant.universityId}::uuid AND m.is_active
+          AND m.request_id IS DISTINCT FROM ${options.excludeRequestId ?? null}::uuid
+          AND (
+            (m.student_id = ANY(${ids}::uuid[]) AND m.academic_term_id = ${termId}::uuid)
+            OR (
+              m.student_id = ANY(${options.crossTermRegistrationStudentIds ?? []}::uuid[])
+              AND m.status = 'CONFIRMED'
+              AND r.status::text = ANY(${[...OPEN_REGISTRATION_STATUSES]}::text[])
+            )
+          )
+      ) AS has_registration
+    FROM project_students s
+    JOIN projects p ON p.id = s.project_id AND p.university_id = s.university_id
+    WHERE s.university_id = ${tenant.universityId}::uuid AND s.student_id = ANY(${ids}::uuid[])
+  `;
+  if (eligibility.graduated) {
+    throw new CodedConflictException(ERROR_CODES.STUDENT_GRADUATED);
+  }
+  if (eligibility.has_project) {
     throw new CodedConflictException(ERROR_CODES.STUDENT_ALREADY_HAS_PROJECT);
   }
-  const claim = await client.registrationMember.findFirst({
-    where: {
-      universityId: tenant.universityId,
-      isActive: true,
-      OR: [
-        { academicTermId: termId, studentId: { in: ids } },
-        {
-          status: 'CONFIRMED',
-          studentId: {
-            in: [...(options.crossTermRegistrationStudentIds ?? [])],
-          },
-          request: { status: { in: [...OPEN_REGISTRATION_STATUSES] } },
-        },
-      ],
-      ...(options.excludeRequestId
-        ? { requestId: { not: options.excludeRequestId } }
-        : {}),
-    },
-    select: { requestId: true },
-  });
-  if (claim) {
+  if (eligibility.has_registration) {
     throw new CodedConflictException(ERROR_CODES.OPEN_REGISTRATION_EXISTS);
   }
 }

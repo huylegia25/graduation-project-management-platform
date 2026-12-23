@@ -527,6 +527,75 @@ describe('Milestone 7 evaluation and completion (disposable PostgreSQL)', () => 
     ).rejects.toThrow();
   });
 
+  it('rolls back a failed confirmation and records it once under hosted-style latency', async () => {
+    const participant = await student();
+    const project = await newProject(
+      [completion(true, true, false)],
+      [participant],
+    );
+    const records = async () =>
+      (
+        await sql.query(
+          `SELECT
+          (SELECT count(*)::int FROM project_completion_confirmations WHERE project_id = $1::uuid) AS confirmations,
+          (SELECT count(*)::int FROM audit_logs WHERE entity_id = $1::uuid AND action = 'PROJECT_COMPLETION_CONFIRMED') AS audit,
+          (SELECT count(*)::int FROM notifications) AS notices`,
+          [project],
+        )
+      ).rows[0] as { confirmations: number; audit: number; notices: number };
+    const before = await records();
+    await sql.query(`
+      CREATE FUNCTION reject_confirmation_audit() RETURNS trigger
+      LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'Injected late audit failure'; END; $$;
+      CREATE TRIGGER reject_confirmation_audit AFTER INSERT ON audit_logs
+      FOR EACH STATEMENT EXECUTE FUNCTION reject_confirmation_audit();
+    `);
+    try {
+      expect((await confirm(project, participant.token)).status).toBe(500);
+      expect(await records()).toEqual(before);
+    } finally {
+      await sql.query(`
+        DROP TRIGGER reject_confirmation_audit ON audit_logs;
+        DROP FUNCTION reject_confirmation_audit();
+      `);
+    }
+    await sql.query(`
+      CREATE FUNCTION delay_confirmation_statement() RETURNS trigger
+      LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(2.6); RETURN NULL; END; $$;
+      CREATE TRIGGER delay_confirmation_insert AFTER INSERT ON project_completion_confirmations
+      FOR EACH STATEMENT EXECUTE FUNCTION delay_confirmation_statement();
+      CREATE TRIGGER delay_confirmation_audit AFTER INSERT ON audit_logs
+      FOR EACH STATEMENT EXECUTE FUNCTION delay_confirmation_statement();
+    `);
+    try {
+      const completeConfirmation = await confirm(project, participant.token);
+      expect(completeConfirmation.status).toBe(200);
+      expect(completeConfirmation.body.confirmations).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            userId: participant.id,
+            confirmedAt: expect.any(String),
+          }),
+          expect.objectContaining({ userId: lecturerA.id, confirmedAt: null }),
+        ]),
+      );
+      const duplicate = await confirm(project, participant.token);
+      expect(duplicate.status).toBe(409);
+      expect(duplicate.body.code).toBe('CONFIRMATION_ALREADY_RECORDED');
+      expect(await records()).toEqual({
+        confirmations: before.confirmations + 1,
+        audit: before.audit + 1,
+        notices: before.notices,
+      });
+    } finally {
+      await sql.query(`
+        DROP TRIGGER delay_confirmation_audit ON audit_logs;
+        DROP TRIGGER delay_confirmation_insert ON project_completion_confirmations;
+        DROP FUNCTION delay_confirmation_statement();
+      `);
+    }
+  });
+
   it('applies only what the project snapshot requires', async () => {
     const s = await student();
     const bare = await newProject([completion(false, false, false)], [s]);

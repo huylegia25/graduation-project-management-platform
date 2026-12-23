@@ -9,6 +9,8 @@ import { writeAudit } from './audit.js';
 import { notifyProject } from './notify.js';
 import {
   academicWorkRequirements,
+  completionRules,
+  confirmationPrerequisites,
   evaluateCompletion,
   type CompletionRules,
   type Requirement,
@@ -186,52 +188,81 @@ export class ProjectCompletionService {
   /** A student or supervising lecturer confirms completion once. */
   async confirm(actor: Actor, projectId: string): Promise<CompletionView> {
     try {
-      await this.database.getClient().$transaction(async (tx) => {
+      const confirmCompletion = async (tx: Client) => {
         await this.assertEditable(tx, actor, projectId);
         await lockProject(tx, actor, projectId);
         if (actor.role === 'STUDENT') {
           await lockEligibleStudents(tx, actor.tenant, [actor.userId]);
         }
-        const view = await this.state(tx, actor, projectId);
+        const context = await tx.project.findFirstOrThrow({
+          where: visibleProjectWhere(actor, { id: projectId }),
+          select: {
+            universityId: true,
+            academicTermId: true,
+            ...academicWorkSelect,
+            students: actor.role === 'STUDENT' && {
+              where: { studentId: actor.userId, isActive: true },
+              select: { studentId: true },
+            },
+            evaluations: { take: 1, select: { id: true } },
+            confirmations: {
+              where: { userId: actor.userId },
+              select: { userId: true },
+            },
+          },
+        });
+        const work = academicWork(context);
+        const rules = completionRules(work.components);
         const required =
           actor.role === 'STUDENT'
-            ? view.rules.requireStudentConfirmation
-            : view.rules.requireSupervisorConfirmation;
+            ? rules.requireStudentConfirmation
+            : rules.requireSupervisorConfirmation;
         if (!required) {
           throw new CodedConflictException(
             ERROR_CODES.CONFIRMATION_NOT_REQUIRED,
           );
         }
-        const mine = view.confirmations.find((c) => c.userId === actor.userId);
-        if (!mine) {
+        const role = actor.role;
+        if (
+          role !== 'LECTURER' &&
+          (role !== 'STUDENT' || !context.students?.length)
+        ) {
           throw new NotFoundException();
         }
-        if (mine.confirmedAt) {
+        if (context.confirmations.length) {
           throw new CodedConflictException(
             ERROR_CODES.CONFIRMATION_ALREADY_RECORDED,
           );
         }
-        if (view.confirmationBlockedReason) {
+        if (
+          confirmationPrerequisites(
+            { ...work, hasEvaluation: context.evaluations.length > 0 },
+            rules,
+          ).some((requirement) => !requirement.met)
+        ) {
           throw new CodedConflictException(
             ERROR_CODES.COMPLETION_REQUIREMENTS_NOT_MET,
           );
         }
-        const context = await this.membership(tx, actor, projectId);
         await tx.projectCompletionConfirmation.create({
           data: {
             projectId,
             userId: actor.userId,
             universityId: context.universityId,
             academicTermId: context.academicTermId,
-            role: mine.role,
+            role,
           },
         });
         await writeAudit(tx, actor, {
           action: 'PROJECT_COMPLETION_CONFIRMED',
           entityType: 'project',
           entityId: projectId,
-          details: { role: mine.role },
+          details: { role },
         });
+      };
+      // Several short statements can exceed Prisma's default transaction budget.
+      await this.database.getClient().$transaction(confirmCompletion, {
+        timeout: 15_000,
       });
     } catch (error) {
       if (
@@ -316,17 +347,6 @@ export class ProjectCompletionService {
     if (project.term.status === 'CLOSED') {
       throw new CodedConflictException(ERROR_CODES.TERM_CLOSED);
     }
-  }
-
-  private async membership(client: Client, actor: Actor, projectId: string) {
-    const project = await client.project.findFirst({
-      where: visibleProjectWhere(actor, { id: projectId }),
-      select: { universityId: true, academicTermId: true },
-    });
-    if (!project) {
-      throw new NotFoundException();
-    }
-    return project;
   }
 
   private async state(

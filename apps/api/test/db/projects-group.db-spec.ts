@@ -3,10 +3,13 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import type pg from 'pg';
+import { setTimeout as delay } from 'node:timers/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../../src/app.module.js';
 import { configureApp } from '../../src/app.setup.js';
+import { DatabaseService } from '../../src/database/database.service.js';
 import { WORKFLOW_COMPONENT_DEFINITION_SEEDS } from '../../src/database/seed/workflow-component-definitions.data.js';
+import { createProjectTransaction } from '../../src/projects/project-creation-transaction.js';
 import {
   configureAuthEnvironment,
   createAuthDatabase,
@@ -367,6 +370,167 @@ describe('Milestone 5 extension: groups, withdrawal, cancellation, graduation (d
           })
         ).body.code,
       ).toBe('STUDENT_ALREADY_HAS_PROJECT');
+    });
+
+    it('rechecks overlapping groups across independent connections when the winning approval holds student locks', async () => {
+      const a = await termWithTopic();
+      const b = await termWithTopic();
+      const directTerm = await newTerm(uniA);
+      await publish(directTerm, [TOPIC_OFF]);
+      const one = await student();
+      const two = await student();
+      const sharedA = await student();
+      const sharedB = await student();
+      const first = await register(one.token, a.term, {
+        memberStudentIds: [sharedA.id, sharedB.id],
+        title: 'Winning contended registration',
+      }).expect(201);
+      const second = await register(two.token, b.term, {
+        memberStudentIds: [sharedB.id, sharedA.id],
+        title: 'Losing contended registration',
+      }).expect(201);
+      for (const member of [sharedA, sharedB]) {
+        for (const registration of [first, second]) {
+          await respond(member.token, registration.body.id, 'CONFIRM').expect(
+            200,
+          );
+        }
+      }
+
+      const otherApps: TestApp[] = [];
+      let winner: ReturnType<typeof review> | undefined;
+      try {
+        for (let index = 0; index < 2; index++) {
+          const module = await Test.createTestingModule({
+            imports: [AppModule],
+          }).compile();
+          const replica = module.createNestApplication<TestApp>();
+          otherApps.push(replica);
+          configureApp(replica);
+          await replica.init();
+        }
+        await sql.query(`
+          CREATE FUNCTION delay_contended_approval() RETURNS trigger
+          LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(2.6); RETURN NULL; END; $$;
+          CREATE TRIGGER delay_contended_project AFTER INSERT ON projects
+          FOR EACH STATEMENT EXECUTE FUNCTION delay_contended_approval();
+          CREATE TRIGGER delay_contended_notices AFTER INSERT ON notifications
+          FOR EACH STATEMENT EXECUTE FUNCTION delay_contended_approval();
+        `);
+
+        winner = review(lecturerA.token, first.body.id);
+        const winningResponse = winner.then((response) => response);
+        const deadline = performance.now() + 4_000;
+        let holdsStudentLocks = false;
+        while (!holdsStudentLocks && performance.now() < deadline) {
+          const { rows } = await sql.query<{ writing: boolean }>(`
+            SELECT EXISTS (
+              SELECT FROM pg_stat_activity
+              WHERE datname = current_database() AND wait_event = 'PgSleep'
+                AND query LIKE 'INSERT INTO %"projects"%'
+            ) AS writing
+          `);
+          holdsStudentLocks = rows[0].writing;
+          if (!holdsStudentLocks) await delay(20);
+        }
+        expect(holdsStudentLocks).toBe(true);
+
+        const [approved, competingReview, direct] = await Promise.all([
+          winningResponse,
+          request(otherApps[0].getHttpServer())
+            .post(`/api/v1/registrations/${second.body.id}/review`)
+            .set('Authorization', `Bearer ${adminA.token}`)
+            .send({ decision: 'APPROVE', supervisorId: lecturerA.id }),
+          request(otherApps[1].getHttpServer())
+            .post('/api/v1/projects')
+            .set('Authorization', `Bearer ${adminA.token}`)
+            .send({
+              termId: directTerm,
+              title: 'Contending direct project',
+              studentIds: [sharedB.id, sharedA.id],
+              supervisorIds: [lecturerA.id],
+            }),
+        ]);
+        expect([
+          approved.status,
+          competingReview.status,
+          direct.status,
+        ]).toEqual([200, 409, 409]);
+        expect([competingReview.body.code, direct.body.code]).toEqual([
+          'STUDENT_ALREADY_HAS_PROJECT',
+          'STUDENT_ALREADY_HAS_PROJECT',
+        ]);
+        const { rows } = await sql.query(
+          `SELECT DISTINCT p.id FROM projects p JOIN project_students s ON s.project_id = p.id
+           WHERE p.status = 'IN_PROGRESS' AND s.student_id = ANY($1::uuid[])`,
+          [[sharedA.id, sharedB.id]],
+        );
+        expect(rows).toEqual([{ id: approved.body.projectId }]);
+        expect((await approvalAudit(first.body.id)).rows).toHaveLength(1);
+        expect((await approvalAudit(second.body.id)).rows).toHaveLength(0);
+        expect((await approvalNotices(first.body.title)).rows).toHaveLength(3);
+        expect((await approvalNotices(second.body.title)).rows).toHaveLength(0);
+        expect(
+          (await call('get', `/registrations/${second.body.id}`, two.token))
+            .body,
+        ).toMatchObject({
+          status: 'PENDING',
+          projectId: null,
+        });
+      } finally {
+        if (winner) await winner;
+        await Promise.all(otherApps.map((replica) => replica.close()));
+        await sql.query(`
+          DROP TRIGGER IF EXISTS delay_contended_notices ON notifications;
+          DROP TRIGGER IF EXISTS delay_contended_project ON projects;
+          DROP FUNCTION IF EXISTS delay_contended_approval();
+        `);
+      }
+    });
+
+    it('retries a P2028 that occurs before transaction work starts on a busy pool', async () => {
+      const client = app.get(DatabaseService).getClient();
+      let markOccupied!: () => void;
+      const occupied = new Promise<void>((resolve) => {
+        markOccupied = resolve;
+      });
+      let releaseHolder!: () => void;
+      const release = new Promise<void>((resolve) => {
+        releaseHolder = resolve;
+      });
+      const holder = client.$transaction(
+        async () => {
+          markOccupied();
+          await release;
+        },
+        { timeout: 15_000 },
+      );
+      try {
+        await occupied;
+        let nativeStarted = false;
+        let retryExecutions = 0;
+        const original = client.$transaction(
+          async () => {
+            nativeStarted = true;
+          },
+          { maxWait: 2_000 },
+        );
+        const retried = createProjectTransaction(client, async (tx) => {
+          retryExecutions++;
+          return tx.$queryRaw<{ ok: number }[]>`SELECT 1 AS ok`;
+        });
+        const [, result] = await Promise.all([
+          expect(original).rejects.toMatchObject({ code: 'P2028' }),
+          retried,
+          delay(2_400).then(() => releaseHolder()),
+        ]);
+        expect(nativeStarted).toBe(false);
+        expect(retryExecutions).toBe(1);
+        expect(result).toEqual([{ ok: 1 }]);
+      } finally {
+        releaseHolder();
+        await holder;
+      }
     });
 
     it('approves a resubmitted two-student group when database latency exceeds the Prisma default', async () => {

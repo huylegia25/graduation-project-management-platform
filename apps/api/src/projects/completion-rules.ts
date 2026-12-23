@@ -107,13 +107,14 @@ export function academicWorkRequirements(
   return requirements;
 }
 
-/** Only the requirements that apply to this project's snapshot, each with its current state. */
-export function evaluateCompletion(input: CompletionInput): {
-  rules: CompletionRules;
-  requirements: Requirement[];
-  eligible: boolean;
-} {
-  const rules = completionRules(input.components);
+/** Required work and evaluation before a participant may confirm. */
+export function confirmationPrerequisites(
+  input: Pick<
+    CompletionInput,
+    'components' | 'reportStatuses' | 'latestDocumentStatus' | 'hasEvaluation'
+  >,
+  rules: CompletionRules,
+): Requirement[] {
   const requirements = academicWorkRequirements(input);
   if (rules.requireEvaluationRecorded) {
     requirements.push({
@@ -124,6 +125,17 @@ export function evaluateCompletion(input: CompletionInput): {
         : 'No official evaluation is recorded.',
     });
   }
+  return requirements;
+}
+
+/** Only the requirements that apply to this project's snapshot, each with its current state. */
+export function evaluateCompletion(input: CompletionInput): {
+  rules: CompletionRules;
+  requirements: Requirement[];
+  eligible: boolean;
+} {
+  const rules = completionRules(input.components);
+  const requirements = confirmationPrerequisites(input, rules);
   if (rules.requireStudentConfirmation) {
     const met =
       input.studentIds.length > 0 &&
