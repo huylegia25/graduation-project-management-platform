@@ -30,6 +30,10 @@ import {
   OPEN_REGISTRATION_STATUSES,
 } from './eligibility.js';
 import {
+  createProjectTransaction,
+  lockProjectCreationRows,
+} from './project-creation-transaction.js';
+import {
   assertActiveUser,
   assertTermOpen,
   createSnapshot,
@@ -515,7 +519,7 @@ export class RegistrationsService {
     }
     try {
       const reviewRegistration = async (tx: Client) => {
-        const row = await this.lock(tx, tenant, id);
+        const row = await this.lock(tx, tenant, id, dto.decision === 'APPROVE');
         const pinned = await this.workflow.findSourceById(
           tenant,
           row.academicTermId,
@@ -595,6 +599,7 @@ export class RegistrationsService {
           {
             excludeRequestId: id,
             checkProjectsAcrossTerms: true,
+            nowait: true,
           },
         );
 
@@ -648,9 +653,12 @@ export class RegistrationsService {
       };
       // The approval includes assignments, a snapshot, history, audit and
       // notices. Hosted database round trips can exceed the default 5 s.
-      await this.database.getClient().$transaction(reviewRegistration, {
-        timeout: 15_000,
-      });
+      const client = this.database.getClient();
+      if (dto.decision === 'APPROVE') {
+        await createProjectTransaction(client, reviewRegistration);
+      } else {
+        await client.$transaction(reviewRegistration, { timeout: 15_000 });
+      }
       return await this.get(actor, id);
     } catch (error) {
       this.fail(error);
@@ -784,11 +792,19 @@ export class RegistrationsService {
   }
 
   /** Row-locks the request so concurrent reviews, withdrawals and resubmissions are serialized. */
-  private async lock(tx: Client, tenant: TenantContext, id: string) {
-    const locked = await tx.$queryRaw<{ id: string }[]>`
+  private async lock(
+    tx: Client,
+    tenant: TenantContext,
+    id: string,
+    nowait = false,
+  ) {
+    const query = Prisma.sql`
       SELECT "id" FROM "registration_requests"
        WHERE "id" = ${id}::uuid AND "university_id" = ${tenant.universityId}::uuid
-         FOR UPDATE`;
+         FOR UPDATE ${nowait ? Prisma.sql`NOWAIT` : Prisma.empty}`;
+    const locked = nowait
+      ? await lockProjectCreationRows<{ id: string }[]>(tx, query)
+      : await tx.$queryRaw<{ id: string }[]>(query);
     if (locked.length === 0) {
       throw new NotFoundException();
     }

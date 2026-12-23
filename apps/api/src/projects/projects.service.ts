@@ -12,8 +12,8 @@ import type {
   ProjectListQueryDto,
 } from './dto/projects.dto.js';
 import { assertStudentsEligible, isTerminalProject } from './eligibility.js';
+import { createProjectTransaction } from './project-creation-transaction.js';
 import {
-  assertActiveUser,
   assertTermOpen,
   createSnapshot,
   topicRules,
@@ -179,7 +179,7 @@ export class ProjectsService {
   ): Promise<ProjectDetailView> {
     const { tenant } = actor;
     try {
-      const id = await this.database.getClient().$transaction(async (tx) => {
+      const createProject = async (tx: Prisma.TransactionClient) => {
         await assertTermOpen(tx, tenant, dto.termId);
         const source = await this.workflow.findPublishedSource(
           tenant,
@@ -194,12 +194,20 @@ export class ProjectsService {
             ERROR_CODES.DIRECT_CREATION_NOT_ALLOWED,
           );
         }
-        for (const lecturerId of dto.supervisorIds) {
-          await assertActiveUser(tx, tenant, lecturerId, 'LECTURER');
+        const supervisorCount = await tx.user.count({
+          where: scopeToUniversity(tenant, {
+            id: { in: dto.supervisorIds },
+            role: 'LECTURER' as const,
+            isActive: true,
+          }),
+        });
+        if (supervisorCount !== new Set(dto.supervisorIds).size) {
+          throw new NotFoundException();
         }
         await assertStudentsEligible(tx, tenant, dto.studentIds, dto.termId, {
           checkProjectsAcrossTerms: true,
           crossTermRegistrationStudentIds: dto.studentIds,
+          nowait: true,
         });
         const project = await tx.project.create({
           data: {
@@ -222,7 +230,11 @@ export class ProjectsService {
         });
         await createSnapshot(tx, project, source);
         return project.id;
-      });
+      };
+      const id = await createProjectTransaction(
+        this.database.getClient(),
+        createProject,
+      );
       return await this.get(actor, id);
     } catch (error) {
       if (
