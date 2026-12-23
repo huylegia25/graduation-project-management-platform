@@ -372,6 +372,10 @@ export class RegistrationsService {
           tenant,
           [actor.userId, ...memberIds],
           dto.termId,
+          {
+            checkProjectsAcrossTerms: true,
+            crossTermRegistrationStudentIds: [actor.userId],
+          },
         );
         const now = new Date();
         const created = await tx.registrationRequest.create({
@@ -590,6 +594,7 @@ export class RegistrationsService {
           row.academicTermId,
           {
             excludeRequestId: id,
+            checkProjectsAcrossTerms: true,
           },
         );
 
@@ -729,7 +734,7 @@ export class RegistrationsService {
             tenant,
             [actor.userId],
             row.academicTermId,
-            { excludeRequestId: id },
+            { excludeRequestId: id, checkProjectsAcrossTerms: true },
           );
         } else {
           await lockEligibleStudents(tx, tenant, [actor.userId]);

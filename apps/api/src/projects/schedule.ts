@@ -10,6 +10,10 @@
 const DAY_MS = 86_400_000;
 const OFFSET_MS = 7 * 3_600_000;
 export const MAX_LISTED_PERIODS = 60;
+export const REPORT_SCHEDULE_CUTOVER = Symbol('REPORT_SCHEDULE_CUTOVER');
+
+// Keep legacy schedules until the owner approves an immutable UTC cutover.
+export const REPORT_SCHEDULE_CUTOVER_MS = Number.POSITIVE_INFINITY;
 
 export type ReportFrequency = 'WEEKLY' | 'BIWEEKLY';
 
@@ -86,4 +90,63 @@ export function currentPeriodNumber(
   return elapsed < 0
     ? 0
     : Math.floor(elapsed / periodLength(rules.frequency)) + 1;
+}
+
+export interface ReportingSchedule {
+  anchor: Date;
+  firstDueDay?: number;
+  termEndDay?: number;
+}
+
+export function reportingSchedule(
+  context: {
+    projectCreatedAt: Date;
+    snapshotCreatedAt: Date;
+    termStart: Date;
+    termEnd: Date;
+  },
+  cutover: number,
+): ReportingSchedule {
+  if (context.projectCreatedAt.getTime() < cutover) {
+    return { anchor: context.snapshotCreatedAt };
+  }
+  return {
+    anchor: context.termStart,
+    firstDueDay: localDay(context.projectCreatedAt) + 7,
+    termEndDay: localDay(context.termEnd),
+  };
+}
+
+export function lastOpenPeriod(
+  schedule: ReportingSchedule,
+  rules: ProgressRules,
+  now: Date,
+): number {
+  const current = currentPeriodNumber(schedule.anchor, rules, now);
+  if (schedule.termEndDay === undefined) return current;
+  const last =
+    Math.floor(
+      (schedule.termEndDay - localDay(schedule.anchor)) /
+        periodLength(rules.frequency),
+    ) + 1;
+  return Math.min(current, last);
+}
+
+export function scheduledPeriod(
+  schedule: ReportingSchedule,
+  rules: ProgressRules,
+  number: number,
+): ReportPeriod | null {
+  const period = periodAt(schedule.anchor, rules, number);
+  if (schedule.firstDueDay === undefined || schedule.termEndDay === undefined)
+    return period;
+  const due = localDay(period.dueAt);
+  if (due < schedule.firstDueDay || due > schedule.termEndDay) return null;
+  return {
+    ...period,
+    end:
+      period.end > isoDate(schedule.termEndDay)
+        ? isoDate(schedule.termEndDay)
+        : period.end,
+  };
 }

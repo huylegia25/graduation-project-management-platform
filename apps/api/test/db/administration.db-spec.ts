@@ -565,6 +565,18 @@ describe('Milestone 3 administration (disposable PostgreSQL)', () => {
   });
 
   describe('academic terms', () => {
+    it('allows overlapping academic terms in one university', async () => {
+      const uni = await newUniversity('overlap-term-uni');
+      for (const code of ['faculty-a', 'faculty-b']) {
+        await call('post', '/admin/terms', uni.token, {
+          code,
+          name: code,
+          startDate: '2020-01-01',
+          endDate: '2020-02-01',
+          status: 'ACTIVE',
+        }).expect(201);
+      }
+    });
     it('creates, lists, filters and updates terms with validation', async () => {
       const uni = await newUniversity('term-uni');
       const created = await call('post', '/admin/terms', uni.token, {

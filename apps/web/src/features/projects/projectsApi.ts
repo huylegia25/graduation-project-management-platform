@@ -131,8 +131,8 @@ const CODE_TEXT: Record<string, string> = {
   REGISTRATION_NOT_AVAILABLE: 'Online topic registration is not enabled for this term.',
   DIRECT_CREATION_NOT_ALLOWED:
     'Projects cannot be created directly while online topic registration is enabled for this term.',
-  STUDENT_ALREADY_HAS_PROJECT: 'This student already has a project in the term.',
-  OPEN_REGISTRATION_EXISTS: 'This student already has an open registration in the term.',
+  STUDENT_ALREADY_HAS_PROJECT: 'This student already has an active project.',
+  OPEN_REGISTRATION_EXISTS: 'An unresolved registration or a same-term invitation blocks this student.',
   REGISTRATION_NOT_REVIEWABLE: 'This registration can no longer be changed this way. Reload the list.',
   REGISTRATION_NOT_WITHDRAWABLE: 'This registration can no longer be withdrawn. Reload the list.',
   MEMBER_RESPONSE_NOT_ALLOWED: 'You cannot respond to this registration at the moment.',

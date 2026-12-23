@@ -18,6 +18,9 @@ export interface ActivityContext {
   academicTermId: string;
   projectStatus: string;
   termStatus: string;
+  projectCreatedAt: Date;
+  termStart: Date;
+  termEnd: Date;
   /** Moment the project's immutable workflow snapshot was created (schedule anchor). */
   snapshotCreatedAt: Date;
   /** Settings of the component, read from the project snapshot only. */
@@ -61,7 +64,8 @@ export async function loadActivity(
       universityId: true,
       academicTermId: true,
       status: true,
-      term: { select: { status: true } },
+      createdAt: true,
+      term: { select: { status: true, startDate: true, endDate: true } },
       students: { where: { isActive: true }, select: { studentId: true } },
       supervisors: { select: { lecturerId: true } },
       snapshots: {
@@ -89,6 +93,9 @@ export async function loadActivity(
     academicTermId: project.academicTermId,
     projectStatus: project.status,
     termStatus: project.term.status,
+    projectCreatedAt: project.createdAt,
+    termStart: project.term.startDate,
+    termEnd: project.term.endDate,
     snapshotCreatedAt: snapshot.createdAt,
     settings: component.settings,
     isActiveStudent: project.students.some((s) => s.studentId === actor.userId),

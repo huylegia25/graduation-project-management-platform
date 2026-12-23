@@ -15,6 +15,10 @@ import {
 } from './projects.controller.js';
 import { ProjectsService } from './projects.service.js';
 import { RegistrationsService } from './registrations.service.js';
+import {
+  REPORT_SCHEDULE_CUTOVER,
+  REPORT_SCHEDULE_CUTOVER_MS,
+} from './schedule.js';
 
 /** Milestones 5-6: registration, projects, snapshots, progress reports and final documents. */
 @Module({
@@ -32,6 +36,10 @@ import { RegistrationsService } from './registrations.service.js';
     ProjectDocumentsService,
     ProjectCompletionService,
     { provide: ACTIVITY_CLOCK, useValue: () => new Date() },
+    {
+      provide: REPORT_SCHEDULE_CUTOVER,
+      useValue: () => REPORT_SCHEDULE_CUTOVER_MS,
+    },
     { provide: DOCUMENT_STORAGE, useFactory: () => createDocumentStorage() },
   ],
 })

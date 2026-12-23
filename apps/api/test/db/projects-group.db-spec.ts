@@ -241,6 +241,134 @@ describe('Milestone 5 extension: groups, withdrawal, cancellation, graduation (d
   });
 
   describe('group registration and confirmation', () => {
+    it('blocks cross-term pending or revision claims for direct creation and a new representative request', async () => {
+      const { term } = await termWithTopic();
+      const next = await termWithTopic();
+      const directTerm = await newTerm(uniA);
+      await publish(directTerm, [TOPIC_OFF]);
+      const [rep, member, free] = [
+        await student(),
+        await student(),
+        await student(),
+      ];
+      const pending = await register(rep.token, term, {
+        memberStudentIds: [member.id],
+      });
+      expect(pending.status).toBe(201);
+      expect(
+        (await respond(member.token, pending.body.id, 'CONFIRM')).status,
+      ).toBe(200);
+      const direct = () =>
+        call('post', '/projects', adminA.token, {
+          termId: directTerm,
+          title: 'Direct eligibility',
+          studentIds: [free.id, member.id],
+          supervisorIds: [lecturerA.id],
+        });
+      expect((await direct()).body.code).toBe('OPEN_REGISTRATION_EXISTS');
+      expect((await register(rep.token, next.term)).body.code).toBe(
+        'OPEN_REGISTRATION_EXISTS',
+      );
+      expect(
+        (
+          await review(lecturerA.token, pending.body.id, {
+            decision: 'REQUEST_REVISION',
+            comment: 'Clarify the proposal',
+          })
+        ).status,
+      ).toBe(200);
+      expect((await direct()).body.code).toBe('OPEN_REGISTRATION_EXISTS');
+      expect((await register(rep.token, next.term)).body.code).toBe(
+        'OPEN_REGISTRATION_EXISTS',
+      );
+      expect((await withdraw(rep.token, pending.body.id)).status).toBe(200);
+      expect((await direct()).status).toBe(201);
+      expect((await register(member.token, next.term)).body.code).toBe(
+        'STUDENT_ALREADY_HAS_PROJECT',
+      );
+      expect(
+        (
+          await register(rep.token, next.term, {
+            memberStudentIds: [member.id],
+          })
+        ).body.code,
+      ).toBe('STUDENT_ALREADY_HAS_PROJECT');
+    });
+
+    it('preserves the baseline invitation claim and rechecks an acquired project on acceptance', async () => {
+      const { term } = await termWithTopic();
+      const directTerm = await newTerm(uniA);
+      await publish(directTerm, [TOPIC_OFF]);
+      const [rep, member] = [await student(), await student()];
+      const pending = await register(rep.token, term, {
+        memberStudentIds: [member.id],
+      });
+      expect(pending.status).toBe(201);
+      expect((await register(member.token, term)).body.code).toBe(
+        'OPEN_REGISTRATION_EXISTS',
+      );
+      const created = await call('post', '/projects', adminA.token, {
+        termId: directTerm,
+        title: 'Other term',
+        studentIds: [member.id],
+        supervisorIds: [lecturerA.id],
+      });
+      expect(created.status).toBe(201);
+      expect(
+        (await respond(member.token, pending.body.id, 'CONFIRM')).body.code,
+      ).toBe('STUDENT_ALREADY_HAS_PROJECT');
+    });
+
+    it('creates at most one project for a shared member in concurrent lecturer/admin approvals and direct creation', async () => {
+      const a = await termWithTopic();
+      const b = await termWithTopic();
+      const directTerm = await newTerm(uniA);
+      await publish(directTerm, [TOPIC_OFF]);
+      const [one, two, shared] = [
+        await student(),
+        await student(),
+        await student(),
+      ];
+      const first = await register(one.token, a.term, {
+        memberStudentIds: [shared.id],
+      });
+      const second = await register(two.token, b.term, {
+        memberStudentIds: [shared.id],
+      });
+      expect(first.status).toBe(201);
+      expect(second.status).toBe(201);
+      for (const request of [first, second]) {
+        expect(
+          (await respond(shared.token, request.body.id, 'CONFIRM')).status,
+        ).toBe(200);
+      }
+      const before = await count('projects');
+      const results = await Promise.all([
+        review(lecturerA.token, first.body.id),
+        review(adminA.token, second.body.id, { supervisorId: lecturerA.id }),
+        call('post', '/projects', adminA.token, {
+          termId: directTerm,
+          title: 'Competing direct project',
+          studentIds: [shared.id],
+          supervisorIds: [lecturerA.id],
+        }),
+      ]);
+      expect(results.map((res) => res.status).sort((a, b) => a - b)).toEqual([
+        200, 409, 409,
+      ]);
+      expect(await count('projects')).toBe(before + 1);
+      expect(
+        (
+          await call('post', '/projects', adminA.token, {
+            termId: directTerm,
+            title: 'Another direct project',
+            studentIds: [shared.id],
+            supervisorIds: [lecturerA.id],
+          })
+        ).body.code,
+      ).toBe('STUDENT_ALREADY_HAS_PROJECT');
+    });
+
     it('approves a resubmitted two-student group when database latency exceeds the Prisma default', async () => {
       const { id, term, v, rep, member, title } = await resubmittedGroup();
       await publish(term, [topic, progress('WEEKLY')]);

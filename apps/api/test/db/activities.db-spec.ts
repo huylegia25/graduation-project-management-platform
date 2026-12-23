@@ -10,6 +10,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../../src/app.module.js';
 import { configureApp } from '../../src/app.setup.js';
 import { ACTIVITY_CLOCK } from '../../src/projects/activity-context.js';
+import { REPORT_SCHEDULE_CUTOVER } from '../../src/projects/schedule.js';
 import { WORKFLOW_COMPONENT_DEFINITION_SEEDS } from '../../src/database/seed/workflow-component-definitions.data.js';
 import {
   configureAuthEnvironment,
@@ -62,6 +63,7 @@ describe('Milestone 6 progress reports and final documents (disposable PostgreSQ
   let studentB: Actor;
   let counter = 0;
   let offsetDays = 0;
+  let scheduleCutover = Number.POSITIVE_INFINITY;
   const previousStorage = process.env.DOCUMENT_STORAGE_DIR;
 
   const http = () => request(app.getHttpServer());
@@ -188,6 +190,8 @@ describe('Milestone 6 progress reports and final documents (disposable PostgreSQ
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(ACTIVITY_CLOCK)
       .useValue(() => new Date(Date.now() + offsetDays * DAY))
+      .overrideProvider(REPORT_SCHEDULE_CUTOVER)
+      .useValue(() => scheduleCutover)
       .compile();
     app = moduleRef.createNestApplication<TestApp>();
     configureApp(app);
@@ -202,6 +206,7 @@ describe('Milestone 6 progress reports and final documents (disposable PostgreSQ
 
   afterEach(() => {
     offsetDays = 0;
+    scheduleCutover = Number.POSITIVE_INFINITY;
   });
 
   afterAll(async () => {
@@ -218,6 +223,91 @@ describe('Milestone 6 progress reports and final documents (disposable PostgreSQ
   });
 
   describe('progress reports', () => {
+    it('uses the new cutover for first submissions and preserves stored periods and late revisions', async () => {
+      const legacyStudent = await student();
+      const legacy = await newProject([progress('WEEKLY')], [legacyStudent]);
+      const legacyPath = `/projects/${legacy}/progress-reports`;
+      const original = await submit(legacyStudent.token, legacy, 1).expect(201);
+      const listedBefore = await call(
+        'get',
+        legacyPath,
+        legacyStudent.token,
+      ).expect(200);
+      const savedDates = listedBefore.body.periods.find(
+        (row: { number: number }) => row.number === 1,
+      );
+
+      scheduleCutover = Date.now();
+      const noLateStudent = await student();
+      const lateStudent = await student();
+      const noLate = await newProject(
+        [progress('WEEKLY', false)],
+        [noLateStudent],
+      );
+      const late = await newProject([progress('WEEKLY', true)], [lateStudent]);
+      const early = await call(
+        'get',
+        `/projects/${noLate}/progress-reports`,
+        noLateStudent.token,
+      );
+      expect(early.body.periods).toEqual([]);
+      expect((await submit(noLateStudent.token, noLate, 1)).body.code).toBe(
+        'REPORT_PERIOD_NOT_AVAILABLE',
+      );
+      offsetDays = 30;
+      const periods = await call(
+        'get',
+        `/projects/${noLate}/progress-reports`,
+        noLateStudent.token,
+      );
+      expect(periods.body.periods.length).toBeGreaterThan(0);
+      const number = periods.body.periods.at(-1).number as number;
+      expect(periods.body.periods.at(-1)).toMatchObject({
+        state: 'MISSED',
+        canSubmit: false,
+      });
+      expect(
+        (await submit(noLateStudent.token, noLate, number)).body.code,
+      ).toBe('REPORT_PERIOD_CLOSED');
+      const latePeriods = await call(
+        'get',
+        `/projects/${late}/progress-reports`,
+        lateStudent.token,
+      );
+      const lateResult = await submit(
+        lateStudent.token,
+        late,
+        latePeriods.body.periods.at(-1).number,
+      ).expect(201);
+      expect(lateResult.body.versions[0].isLate).toBe(true);
+
+      const listedAfter = await call(
+        'get',
+        legacyPath,
+        legacyStudent.token,
+      ).expect(200);
+      expect(
+        listedAfter.body.periods.find(
+          (row: { number: number }) => row.number === 1,
+        ),
+      ).toEqual(savedDates);
+      await call(
+        'post',
+        `${legacyPath}/${original.body.id}/review`,
+        lecturerA.token,
+        {
+          decision: 'REQUEST_REVISION',
+          feedback: 'Clarify the progress',
+        },
+      ).expect(200);
+      const revised = await submit(legacyStudent.token, legacy, 1).expect(201);
+      expect(revised.body).toMatchObject({
+        id: original.body.id,
+        periodNumber: 1,
+        currentVersion: 2,
+      });
+      expect(revised.body.versions[1].isLate).toBe(false);
+    });
     it('runs submit -> revision -> resubmit -> approve with preserved history', async () => {
       const s = await student();
       const project = await newProject([progress('WEEKLY')], [s]);
@@ -521,20 +611,24 @@ describe('Milestone 6 progress reports and final documents (disposable PostgreSQ
       const project = await newProject([documents(['PDF'], 5)], [s]);
       process.env.DOCUMENT_MAX_UPLOAD_MIB = '1';
       try {
-        const rules = (await call('get', `/projects/${project}/documents`, s.token))
-          .body.rules;
+        const rules = (
+          await call('get', `/projects/${project}/documents`, s.token)
+        ).body.rules;
         expect(rules).toMatchObject({
           maxFileSizeMiB: 1,
           snapshotMaxFileSizeMiB: 5,
           environmentMaxFileSizeMiB: 1,
         });
         const big = Buffer.concat([PDF, Buffer.alloc(1024 * 1024 + 1)]);
-        expect((await upload(s.token, project, big, 'big.pdf')).status).toBe(413);
+        expect((await upload(s.token, project, big, 'big.pdf')).status).toBe(
+          413,
+        );
       } finally {
         delete process.env.DOCUMENT_MAX_UPLOAD_MIB;
       }
-      const after = (await call('get', `/projects/${project}/documents`, s.token))
-        .body.rules;
+      const after = (
+        await call('get', `/projects/${project}/documents`, s.token)
+      ).body.rules;
       expect(after.maxFileSizeMiB).toBe(5);
     });
 
@@ -547,6 +641,7 @@ describe('Milestone 6 progress reports and final documents (disposable PostgreSQ
       expect(
         (await call('get', `/projects/${off}/documents`, s.token)).status,
       ).toBe(409);
+      await setStatus(off, 'CANCELLED');
 
       const outsider = await student();
       const project = await newProject([documents(['PDF'])], [s]);
@@ -560,6 +655,7 @@ describe('Milestone 6 progress reports and final documents (disposable PostgreSQ
       );
       expect((await call('get', download, adminA.token)).status).toBe(200);
 
+      await setStatus(project, 'CANCELLED');
       const second = await newProject([documents(['PDF'])], [s]);
       await upload(s.token, second, PDF, 'a.pdf');
       await setStatus(second, 'CANCELLED');

@@ -70,13 +70,13 @@ const countConfirmed = (
   confirmed: ReadonlySet<string>,
 ): string => `${ids.filter((id) => confirmed.has(id)).length} of ${ids.length}`;
 
-/** Only the requirements that apply to this project's snapshot, each with its current state. */
-export function evaluateCompletion(input: CompletionInput): {
-  rules: CompletionRules;
-  requirements: Requirement[];
-  eligible: boolean;
-} {
-  const rules = completionRules(input.components);
+/** Work that must be approved before recording an official evaluation. */
+export function academicWorkRequirements(
+  input: Pick<
+    CompletionInput,
+    'components' | 'reportStatuses' | 'latestDocumentStatus'
+  >,
+): Requirement[] {
   const requirements: Requirement[] = [];
 
   if (enabledKey(input.components, 'PROGRESS_REPORTING')) {
@@ -104,6 +104,17 @@ export function evaluateCompletion(input: CompletionInput): {
           : `Latest document version is ${input.latestDocumentStatus}.`,
     });
   }
+  return requirements;
+}
+
+/** Only the requirements that apply to this project's snapshot, each with its current state. */
+export function evaluateCompletion(input: CompletionInput): {
+  rules: CompletionRules;
+  requirements: Requirement[];
+  eligible: boolean;
+} {
+  const rules = completionRules(input.components);
+  const requirements = academicWorkRequirements(input);
   if (rules.requireEvaluationRecorded) {
     requirements.push({
       key: 'EVALUATION_RECORDED',

@@ -197,7 +197,10 @@ export class ProjectsService {
         for (const lecturerId of dto.supervisorIds) {
           await assertActiveUser(tx, tenant, lecturerId, 'LECTURER');
         }
-        await assertStudentsEligible(tx, tenant, dto.studentIds, dto.termId);
+        await assertStudentsEligible(tx, tenant, dto.studentIds, dto.termId, {
+          checkProjectsAcrossTerms: true,
+          crossTermRegistrationStudentIds: dto.studentIds,
+        });
         const project = await tx.project.create({
           data: {
             universityId: tenant.universityId,

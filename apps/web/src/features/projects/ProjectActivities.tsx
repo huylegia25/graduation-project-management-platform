@@ -437,6 +437,9 @@ function CompletionPanel({
             )}
             {data.canEvaluate && (
               <Stack spacing={1}>
+                {data.evaluationBlockedReason && (
+                  <Alert severity="info">{data.evaluationBlockedReason}</Alert>
+                )}
                 <TextField
                   label="Defense date"
                   type="date"
@@ -461,7 +464,7 @@ function CompletionPanel({
                 <Box>
                   <Button
                     variant="outlined"
-                    disabled={busy || evaluationInvalid}
+                    disabled={busy || evaluationInvalid || Boolean(data.evaluationBlockedReason)}
                     onClick={() =>
                       void run(
                         () =>
@@ -493,10 +496,13 @@ function CompletionPanel({
               </Typography>
             ))}
             <Stack direction="row" spacing={1}>
-              {data.canConfirm && (
+              {data.confirmationBlockedReason && (
+                <Alert severity="info">{data.confirmationBlockedReason}</Alert>
+              )}
+              {(data.canConfirm || data.confirmationBlockedReason) && (
                 <Button
                   variant="contained"
-                  disabled={busy}
+                  disabled={busy || !data.canConfirm}
                   onClick={() =>
                     void run(() => activitiesApi.confirmCompletion(projectId))
                   }

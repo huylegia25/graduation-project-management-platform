@@ -411,6 +411,30 @@ describe('prisma migrate deploy on a fresh isolated database', () => {
         expect(rows.every((r) => r.finished_at && !r.rolled_back_at)).toBe(
           true,
         );
+
+        const invitationIndexes = await admin.query(`
+          SELECT i.relname AS name, x.indisunique AS is_unique,
+                 x.indisvalid AS is_valid, x.indisready AS is_ready,
+                 pg_get_expr(x.indpred, x.indrelid) AS predicate,
+                 pg_get_indexdef(x.indexrelid) AS definition
+          FROM pg_index x
+          JOIN pg_class i ON i.oid = x.indexrelid
+          WHERE x.indrelid = 'public.registration_members'::regclass
+            AND i.relname IN ('registration_members_active_student_term_key',
+                              'registration_members_confirmed_student_term_key')
+        `);
+        expect(invitationIndexes.rows).toEqual([
+          {
+            name: 'registration_members_active_student_term_key',
+            is_unique: true,
+            is_valid: true,
+            is_ready: true,
+            predicate: 'is_active',
+            definition: expect.stringContaining(
+              '(student_id, academic_term_id) WHERE is_active',
+            ),
+          },
+        ]);
       } finally {
         await admin.end();
       }

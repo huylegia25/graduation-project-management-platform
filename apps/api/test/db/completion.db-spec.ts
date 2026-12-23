@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../../src/app.module.js';
 import { configureApp } from '../../src/app.setup.js';
 import { WORKFLOW_COMPONENT_DEFINITION_SEEDS } from '../../src/database/seed/workflow-component-definitions.data.js';
+import { ACTIVITY_CLOCK } from '../../src/projects/activity-context.js';
 import {
   configureAuthEnvironment,
   createAuthDatabase,
@@ -73,6 +74,7 @@ describe('Milestone 7 evaluation and completion (disposable PostgreSQL)', () => 
   let lecturerA2: Actor;
   let uniA: string;
   let counter = 0;
+  let activityOffsetDays = 0;
   const previousStorage = process.env.DOCUMENT_STORAGE_DIR;
 
   const http = () => request(app.getHttpServer());
@@ -146,6 +148,7 @@ describe('Milestone 7 evaluation and completion (disposable PostgreSQL)', () => 
     project: string,
     s: Actor,
     supervisor = lecturerA,
+    afterReport?: () => Promise<void>,
   ) => {
     const report = await call(
       'post',
@@ -164,6 +167,7 @@ describe('Milestone 7 evaluation and completion (disposable PostgreSQL)', () => 
         )
       ).status,
     ).toBe(200);
+    await afterReport?.();
     const doc = await http()
       .post(`/api/v1/projects/${project}/documents?filename=thesis.pdf`)
       .set('Authorization', `Bearer ${s.token}`)
@@ -208,7 +212,10 @@ describe('Milestone 7 evaluation and completion (disposable PostgreSQL)', () => 
     const uniB = await seedUniversity(sql, { code: 'cmp-b' });
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
-    }).compile();
+    })
+      .overrideProvider(ACTIVITY_CLOCK)
+      .useValue(() => new Date(Date.now() + activityOffsetDays * 86_400_000))
+      .compile();
     app = moduleRef.createNestApplication<TestApp>();
     configureApp(app);
     await app.init();
@@ -423,7 +430,35 @@ describe('Milestone 7 evaluation and completion (disposable PostgreSQL)', () => 
     expect(blocked.status).toBe(409);
     expect(blocked.body.code).toBe('COMPLETION_REQUIREMENTS_NOT_MET');
 
-    await approveActivities(project, s);
+    const assertBlocked = async (
+      reason: string,
+      evaluationBlocked: boolean,
+    ) => {
+      for (const token of [s.token, lecturerA.token]) {
+        const view = await call(
+          'get',
+          `/projects/${project}/completion`,
+          token,
+        );
+        expect(view.body).toMatchObject({
+          canConfirm: false,
+          confirmationBlockedReason: expect.stringContaining(reason),
+        });
+        expect((await confirm(project, token)).body.code).toBe(
+          'COMPLETION_REQUIREMENTS_NOT_MET',
+        );
+      }
+      if (evaluationBlocked) {
+        expect((await evaluate(project)).body.code).toBe(
+          'COMPLETION_REQUIREMENTS_NOT_MET',
+        );
+      }
+    };
+    await assertBlocked('No progress report', true);
+    await approveActivities(project, s, lecturerA, () =>
+      assertBlocked('No final document', true),
+    );
+    await assertBlocked('No official evaluation', false);
     expect((await complete(project)).body.code).toBe(
       'COMPLETION_REQUIREMENTS_NOT_MET',
     );
@@ -507,6 +542,12 @@ describe('Milestone 7 evaluation and completion (disposable PostgreSQL)', () => 
     );
     expect((await complete(disabled)).status).toBe(200);
 
+    const s4 = await student();
+    const optional = await newProject([completion(true, true, false)], [s4]);
+    expect((await confirm(optional, lecturerA.token)).status).toBe(200);
+    expect((await confirm(optional, s4.token)).status).toBe(200);
+    expect((await complete(optional)).status).toBe(200);
+
     // Reports enabled: at least one approved report is needed.
     const s3 = await student();
     const reports = await newProject(
@@ -516,6 +557,43 @@ describe('Milestone 7 evaluation and completion (disposable PostgreSQL)', () => 
     expect((await complete(reports)).body.code).toBe(
       'COMPLETION_REQUIREMENTS_NOT_MET',
     );
+  });
+
+  it('completes before term end with one approved report and other periods missed', async () => {
+    const s = await student();
+    const project = await newProject(
+      [
+        {
+          ...progress,
+          settings: { ...progress.settings, allowLateSubmission: false },
+        },
+        documents,
+        completion(false, false, false),
+      ],
+      [s],
+    );
+    await approveActivities(project, s);
+    activityOffsetDays = 21;
+    try {
+      const reports = await call(
+        'get',
+        `/projects/${project}/progress-reports`,
+        s.token,
+      );
+      expect(reports.body.periods).toContainEqual(
+        expect.objectContaining({ state: 'MISSED', report: null }),
+      );
+      const result = await complete(project);
+      expect(result.status).toBe(200);
+      const { rows } = await sql.query<{ before_end: boolean }>(
+        `SELECT (p.completed_at AT TIME ZONE INTERVAL '+07:00')::date < t.end_date AS before_end
+          FROM projects p JOIN academic_terms t ON t.id = p.academic_term_id WHERE p.id = $1`,
+        [project],
+      );
+      expect(rows[0].before_end).toBe(true);
+    } finally {
+      activityOffsetDays = 0;
+    }
   });
 
   it('refuses cancelled projects and restricts roles', async () => {
@@ -533,15 +611,8 @@ describe('Milestone 7 evaluation and completion (disposable PostgreSQL)', () => 
     expect((await complete(project, lecturerA.token)).status).toBe(403);
   });
 
-  it('turns every member of a completed group project into a graduated student', async () => {
+  it('keeps legacy conflicting memberships readable after group graduation', async () => {
     const [m1, m2, other] = [await student(), await student(), await student()];
-    const group = await newProject([completion(false, false, false)], [m1, m2]);
-    const active = await newProject(
-      [progress, documents, completion(true, false, false)],
-      [m1, m2],
-    );
-    await approveActivities(active, m1);
-    expect((await evaluate(active)).status).toBe(201);
 
     const topicTerm = await newTerm([topic]);
     const registration = {
@@ -558,13 +629,20 @@ describe('Milestone 7 evaluation and completion (disposable PostgreSQL)', () => 
     const invited = await submit(other, [m1.id, m2.id]);
     expect(invited.status).toBe(201);
     const requestPath = `/registrations/${invited.body.id}`;
-    expect(
-      (
-        await call('post', `${requestPath}/respond`, m1.token, {
-          decision: 'CONFIRM',
-        })
-      ).status,
-    ).toBe(200);
+    const approvalTerm = await newTerm([topic]);
+    const approvalRepresentative = await student();
+    const pendingApproval = await call(
+      'post',
+      '/registrations',
+      approvalRepresentative.token,
+      {
+        ...registration,
+        termId: approvalTerm,
+        memberStudentIds: [m1.id],
+      },
+    );
+    expect(pendingApproval.status).toBe(201);
+    const approvalPath = `/registrations/${pendingApproval.body.id}`;
 
     const revisionTerm = await newTerm([topic]);
     const draft = await call('post', '/registrations', m1.token, {
@@ -582,21 +660,31 @@ describe('Milestone 7 evaluation and completion (disposable PostgreSQL)', () => 
       ).status,
     ).toBe(200);
 
-    const approvalTerm = await newTerm([topic]);
-    const pendingApproval = await call('post', '/registrations', other.token, {
-      ...registration,
-      termId: approvalTerm,
-      memberStudentIds: [m1.id],
-    });
-    expect(pendingApproval.status).toBe(201);
-    const approvalPath = `/registrations/${pendingApproval.body.id}`;
-    expect(
-      (
-        await call('post', `${approvalPath}/respond`, m1.token, {
-          decision: 'CONFIRM',
-        })
-      ).status,
-    ).toBe(200);
+    const group = await newProject(
+      [completion(false, false, false)],
+      [await student()],
+    );
+    const active = await newProject(
+      [progress, documents, completion(true, false, false)],
+      [await student()],
+    );
+    // Explicitly recreate memberships admitted by the old per-term policy.
+    await sql.query(
+      `INSERT INTO project_students (project_id, student_id, university_id, academic_term_id)
+      SELECT p.id, students.id, p.university_id, p.academic_term_id
+      FROM projects p CROSS JOIN unnest($2::uuid[]) AS students(id) WHERE p.id = ANY($1::uuid[])`,
+      [
+        [group, active],
+        [m1.id, m2.id],
+      ],
+    );
+    await sql.query(
+      `UPDATE registration_members SET status = 'CONFIRMED', responded_at = now()
+      WHERE request_id = $1 AND student_id = $2`,
+      [pendingApproval.body.id, m1.id],
+    );
+    await approveActivities(active, m1);
+    expect((await evaluate(active)).status).toBe(201);
     expect((await complete(group)).status).toBe(200);
 
     const nextTopic = await newTerm([topic]);
