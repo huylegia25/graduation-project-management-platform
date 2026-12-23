@@ -198,8 +198,6 @@ export const MIGRATION_8 =
   '20261223120000_progress_reports_and_final_documents';
 export const MIGRATION_9 = '20261224120000_project_evaluation_and_completion';
 export const MIGRATION_10 = '20261225120000_create_notifications';
-export const MIGRATION_11 =
-  '20261226120000_release_unconfirmed_invitation_claims';
 
 export function migrationDirectories(): string[] {
   return readdirSync(MIGRATIONS_DIR, { withFileTypes: true })

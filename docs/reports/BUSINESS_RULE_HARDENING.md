@@ -14,11 +14,13 @@ The owner superseded the earlier broad PR #18 scope. PR #17 (`1845590`) is the a
 
 Term overlap remains permitted. The original date validation, creation, activation, registration and project creation rules return. The proposed prohibition on completion before term end, mandatory coverage of every scheduled period, global unresolved membership claims for all invitation actions, additional defense-date rules and unrelated document or UI changes were removed. No structured evaluation outcomes, automatic grading, cancellation, graduation or new lifecycle states were added.
 
-The old `registration_members_active_student_term_key` with predicate `WHERE is_active` is the target. The narrower invitation index from the prior draft is outside the revised business policy.
+The PR #17 index `registration_members_active_student_term_key` remains unique on `(student_id, academic_term_id)` with the predicate `WHERE is_active`. The migration proposing a narrower invitation index has been removed.
 
 ## Migration verification and removal gate
 
-The owner reports that deployment of `20261226120000_release_unconfirmed_invitation_claims` was never authorized or performed. A strict-TLS read-only Development check found ten finished migrations, zero entries for that migration and the old unique index with `WHERE is_active`. This covers Preview only while its API uses that same verified Development database. Production remains unverified from this workspace. Keep the migration file in the draft until actual hosted history and index state are confirmed on every target. Do not apply it.
+The owner reported the Production read-only results on 2026-12-23. The transaction was read-only, ten migrations were finished, and there were zero history entries for `20261226120000_release_unconfirmed_invitation_claims`. The original index was unique, valid and ready, with the original columns and `is_active` predicate. This matches the earlier strict-TLS read-only Development check. The owner also confirmed that the effective configuration of the PR #18 API Preview branch uses that same Development database.
+
+The obsolete migration was removed from the draft. The Prisma directory, including the schema and all ten migration files, matches PR #17. This release requires no hosted migration or rollback DDL. No hosted database was changed during cleanup. The query below is retained for release verification.
 
 Use the existing independently verified Supabase project reference and a read-only operator connection with TLS hostname and CA verification. Match the full project reference from the dashboard against the connection, use the approved vault or service profile, and share only the query output. Never paste credentials into chat or command arguments. Run separately on Production and on any Preview database that differs from Development.
 
@@ -45,7 +47,7 @@ WHERE x.indrelid = 'public.registration_members'::regclass
 ROLLBACK;
 ```
 
-If every target shows no disputed history and the valid old index, remove the migration and its fixture dependencies in a corrective commit. If any target shows a disputed history entry or changed index, stop and review the catalog. Where the migration applied, use separately reviewed corrective DDL after checking duplicates under the broader predicate. Preserve all data and Prisma history.
+If a later check shows a disputed history entry or a changed index, stop and review the catalog before deploying. Any corrective DDL requires separate approval. Preserve all data and Prisma history.
 
 ## Scheduling activation and limitations
 
