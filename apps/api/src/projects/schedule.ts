@@ -12,8 +12,8 @@ const OFFSET_MS = 7 * 3_600_000;
 export const MAX_LISTED_PERIODS = 60;
 export const REPORT_SCHEDULE_CUTOVER = Symbol('REPORT_SCHEDULE_CUTOVER');
 
-// Keep legacy schedules until the owner approves an immutable UTC cutover.
-export const REPORT_SCHEDULE_CUTOVER_MS = Number.POSITIVE_INFINITY;
+// Owner-approved UTC cutover. Preserve this boundary after activation.
+export const REPORT_SCHEDULE_CUTOVER_MS = Date.parse('2026-12-24T02:00:00Z');
 
 export type ReportFrequency = 'WEEKLY' | 'BIWEEKLY';
 

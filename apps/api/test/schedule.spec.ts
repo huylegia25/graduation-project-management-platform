@@ -4,6 +4,7 @@ import {
   lastOpenPeriod,
   periodAt,
   progressRules,
+  REPORT_SCHEDULE_CUTOVER_MS,
   reportingSchedule,
   scheduledPeriod,
 } from '../src/projects/schedule.js';
@@ -99,6 +100,44 @@ describe('progress schedule', () => {
     expect(scheduledPeriod(legacy, tuesday, 1)).toEqual(
       periodAt(project.snapshotCreatedAt, tuesday, 1),
     );
+  });
+
+  it('changes reporting schedules at the exact UTC cutoff', () => {
+    const cutover = REPORT_SCHEDULE_CUTOVER_MS;
+    expect(new Date(cutover).toISOString()).toBe('2026-12-24T02:00:00.000Z');
+    const thursday = { ...weekly, dueDayOfWeek: 4 };
+    const termStart = new Date('2026-12-24');
+    const termEnd = new Date('2027-01-13');
+    const at = (offsetMs: number) => {
+      const createdAt = new Date(cutover + offsetMs);
+      return reportingSchedule(
+        {
+          projectCreatedAt: createdAt,
+          snapshotCreatedAt: createdAt,
+          termStart,
+          termEnd,
+        },
+        cutover,
+      );
+    };
+
+    expect(scheduledPeriod(at(-1), thursday, 1)).toEqual(
+      periodAt(new Date(cutover - 1), thursday, 1),
+    );
+    for (const offsetMs of [0, 1]) {
+      const schedule = at(offsetMs);
+      expect(scheduledPeriod(schedule, thursday, 1)).toBeNull();
+      expect(scheduledPeriod(schedule, thursday, 2)?.dueAt.toISOString()).toBe(
+        '2026-12-31T16:59:59.999Z',
+      );
+      expect(
+        scheduledPeriod(
+          schedule,
+          { ...biweekly, dueDayOfWeek: 4 },
+          1,
+        )?.dueAt.toISOString(),
+      ).toBe('2026-12-31T16:59:59.999Z');
+    }
   });
 
   it('keeps the biweekly cadence and produces no obligation when a project starts too late', () => {
