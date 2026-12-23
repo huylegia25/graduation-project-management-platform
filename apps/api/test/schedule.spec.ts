@@ -101,6 +101,43 @@ describe('progress schedule', () => {
     );
   });
 
+  it('changes reporting schedules at the exact UTC cutoff', () => {
+    const cutover = Date.parse('2026-12-28T02:00:00Z');
+    const monday = { ...weekly, dueDayOfWeek: 1 };
+    const termStart = new Date('2026-12-28');
+    const termEnd = new Date('2027-01-17');
+    const at = (offsetMs: number) => {
+      const createdAt = new Date(cutover + offsetMs);
+      return reportingSchedule(
+        {
+          projectCreatedAt: createdAt,
+          snapshotCreatedAt: createdAt,
+          termStart,
+          termEnd,
+        },
+        cutover,
+      );
+    };
+
+    expect(scheduledPeriod(at(-1), monday, 1)).toEqual(
+      periodAt(new Date(cutover - 1), monday, 1),
+    );
+    for (const offsetMs of [0, 1]) {
+      const schedule = at(offsetMs);
+      expect(scheduledPeriod(schedule, monday, 1)).toBeNull();
+      expect(scheduledPeriod(schedule, monday, 2)?.dueAt.toISOString()).toBe(
+        '2027-01-04T16:59:59.999Z',
+      );
+      expect(
+        scheduledPeriod(
+          schedule,
+          { ...biweekly, dueDayOfWeek: 1 },
+          1,
+        )?.dueAt.toISOString(),
+      ).toBe('2027-01-04T16:59:59.999Z');
+    }
+  });
+
   it('keeps the biweekly cadence and produces no obligation when a project starts too late', () => {
     const rules = { ...biweekly, dueDayOfWeek: 2 };
     const projectCreatedAt = new Date('2026-12-09T02:00:00Z');
